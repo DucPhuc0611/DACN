@@ -31,6 +31,7 @@
             <div class="primary-links flex items-center gap-4 text-xs tracking-widest uppercase">
                 <a id="nav-home" href="#home" class="transition">Khám phá</a>
                 <a id="nav-booking" href="#booking" class="transition">Phòng &amp; suite</a>
+                <a id="nav-services" href="#services-dining" class="transition">Dịch vụ</a>
             </div>
             <div class="account-links text-[11px] tracking-[0.2em] uppercase flex gap-6 items-center">
                 <div id="menu-guest" class="flex items-center gap-3">
@@ -138,6 +139,18 @@
         </div>
         <div id="room-list-container" class="booking-room-list"></div>
     </main>
+
+    <section id="services-dining" class="section-shell py-12" aria-labelledby="services-dining-title">
+        <div class="collection-heading">
+            <div>
+                <p class="eyebrow">Ẩm thực &amp; chăm sóc sức khỏe</p>
+                <h2 id="services-dining-title">Dịch vụ nội khu &amp; <em>đặt bàn / Spa</em></h2>
+            </div>
+            <button type="button" id="btn-open-service-booking" class="stay-search-submit">Đặt bàn / suất hẹn Spa <span aria-hidden="true">→</span></button>
+        </div>
+        <p class="text-sm text-gray-600 mb-6">Bảng giá dịch vụ đồng bộ trực tiếp với hệ thống PMS của khách sạn. Khách có lượt lưu trú đang hoạt động có thể gửi đặt bàn nhà hàng hoặc suất hẹn Spa ngay tại đây.</p>
+        <div id="guest-menu-list" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5"></div>
+    </section>
 
     <section id="reviews" class="reviews-section" aria-labelledby="reviews-title">
         <div class="section-shell reviews-layout">
@@ -398,7 +411,10 @@
                     <p id="detail-room-short" class="text-sm text-gray-600 mb-3"></p>
                     <p class="text-sm text-gray-500 mb-2" id="detail-room-area">Diện tích: -</p>
                     <p class="text-sm text-gray-500 mb-2"><strong>Giá:</strong> <span id="detail-room-price">$0</span></p>
-                    <p class="text-sm text-gray-500"><strong>Sức chứa:</strong> <span id="detail-room-cap">0</span> khách</p>
+                    <p class="text-sm text-gray-500 mb-5"><strong>Sức chứa:</strong> <span id="detail-room-cap">0</span> khách</p>
+                    <button type="button" id="detail-book-btn" class="w-full bg-dark text-white uppercase tracking-[0.2em] text-xs font-semibold py-3.5 hover:bg-gold transition duration-300">
+                        Chọn hạng phòng này
+                    </button>
                 </div>
 
                 <div class="md:col-span-2">

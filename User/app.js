@@ -799,17 +799,17 @@ function openRoomModal(maLoaiPhong) {
     const amenities = Array.isArray(roomType.TienNghi) && roomType.TienNghi.length ? roomType.TienNghi : defaultAmenities;
     amenitiesEl.innerHTML = amenities.map(a => `<li>${escapeHTML(a)}</li>`).join('');
 
-    // fetch extended description from internet (fallback to MoTa)
     const longEl = document.getElementById('detail-room-long');
-    longEl.innerHTML = '<p class="text-xs text-gray-400">Đang tải nội dung mở rộng...</p>';
-    fetch('https://loripsum.net/api/2/short/plaintext').then(r => {
-        if (!r.ok) throw new Error('fetch failed');
-        return r.text();
-    }).then(txt => {
-        longEl.innerHTML = `<p>${escapeHTML(txt.trim())}</p>`;
-    }).catch(() => {
-        longEl.innerHTML = `<p>${escapeHTML(roomType.MoTa || 'Không có mô tả chi tiết.')}</p>`;
-    });
+    const detailText = roomType.MoTa || 'Không gian lưu trú tiện nghi tại SSA Hotel.';
+    longEl.innerHTML = `<p>${escapeHTML(detailText)}</p><p class="text-xs text-gray-500 mt-2">Phòng được kiểm tra chất lượng vệ sinh (Inspected) trước khi bàn giao. Giá hiển thị là giá niêm yết tiêu chuẩn mỗi đêm, chưa bao gồm thuế hoặc ưu đãi áp dụng.</p>`;
+
+    const bookBtn = document.getElementById('detail-book-btn');
+    if (bookBtn) {
+        bookBtn.onclick = () => {
+            dongModal('room-detail-modal');
+            chuanBiDatPhong(roomType.MaLoaiPhong);
+        };
+    }
 
     moModal('room-detail-modal');
 }
