@@ -89,7 +89,47 @@ const SEED_DATA = () => ({
         tasks: [],
         requests: [],
         invoices: [],
-        promotions: [],
+        promotions: [
+            {
+                id: 'KM-SEED-1',
+                code: 'SSA15',
+                title: 'Đặt sớm trực tuyến',
+                description: 'Áp dụng cho Phòng Tiêu Chuẩn King khi đặt trực tiếp trên website.',
+                type: 'LP_KING',
+                start: '2026-01-01',
+                end: '2027-12-31',
+                percent: 15,
+                status: 'Đã duyệt',
+                createdBy: 'truongca',
+                approvedBy: 'NV01'
+            },
+            {
+                id: 'KM-SEED-2',
+                code: 'TWIN10',
+                title: 'Ưu đãi nhóm bạn & gia đình',
+                description: 'Giảm 10% giá phòng cho hạng Phòng Cao Cấp Twin (tối đa 4 khách).',
+                type: 'LP_TWIN',
+                start: '2026-01-01',
+                end: '2027-12-31',
+                percent: 10,
+                status: 'Đã duyệt',
+                createdBy: 'truongca',
+                approvedBy: 'NV01'
+            },
+            {
+                id: 'KM-SEED-3',
+                code: 'SUITE12',
+                title: 'Nghỉ dưỡng hạng Suite',
+                description: 'Ưu đãi 12% cho SSA Executive Suite kèm bữa sáng và nhận phòng linh hoạt.',
+                type: 'LP_SUITE',
+                start: '2026-01-01',
+                end: '2027-12-31',
+                percent: 12,
+                status: 'Đã duyệt',
+                createdBy: 'truongca',
+                approvedBy: 'NV01'
+            }
+        ],
         supplies: [],
         settings: { tax: 0, credit: 2000 },
         menu: [

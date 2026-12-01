@@ -1,4 +1,4 @@
-// Đánh giá là dữ liệu demo riêng trong trình duyệt, liên kết với PhieuDatPhong đã trả phòng.
+// Đánh giá liên kết trực tiếp với các phiếu đặt phòng đã trả phòng.
 (() => {
     const STORAGE_KEY = 'SSA_Reviews_v1';
     let selectedRating = 0;
@@ -54,7 +54,7 @@
         if (!reviews.length) {
             const empty = document.createElement('p');
             empty.className = 'reviews-empty';
-            empty.textContent = 'Chưa có đánh giá từ lượt lưu trú đã hoàn tất. Sau khi trả phòng, khách có thể chia sẻ cảm nhận và chấm từ 1 đến 5 sao.';
+            empty.textContent = 'Chưa có đánh giá nào được đăng tải. Sau khi hoàn tất trả phòng, bạn có thể chia sẻ cảm nhận và chấm từ 1 đến 5 sao ngay tại đây.';
             list.append(empty);
         }
 

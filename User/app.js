@@ -20,55 +20,86 @@ const DEFAULT_ROOM_TYPES = [
     {
         MaLoaiPhong: 'LP_KING',
         TenLoai: 'Phòng Tiêu Chuẩn King',
+        GiaSan: 100,
         GiaTieuChuan: 150,
         SucChua: 2,
-        MoTa: 'Phòng King sang trọng với giường lớn, không gian ấm cúng và tầm nhìn thành phố. Thích hợp cho cặp đôi và khách công tác ngắn ngày.',
+        Giuong: '1 giường King (1m8 x 2m)',
+        MoTa: 'Không gian ấm cúng với cửa sổ đón ánh sáng tự nhiên hướng phố trung tâm, phù hợp cho khách công tác hoặc cặp đôi nghỉ cuối tuần.',
+        MoTaChiTiet: [
+            'Phòng Tiêu Chuẩn King rộng 34 m², được bố trí gọn gàng với giường lớn nệm êm, rèm cản sáng hai lớp và bàn làm việc cạnh cửa sổ.',
+            'Phòng tắm riêng sử dụng vòi sen áp lực lớn, đầy đủ đồ dùng cá nhân, máy sấy tóc và áo choàng tắm. Miễn phí Wi-Fi tốc độ cao, trà, cà phê và hai chai nước suối mỗi ngày.',
+            'Giờ nhận phòng từ 14:00, trả phòng trước 12:00. Hỗ trợ giữ hành lý miễn phí tại quầy lễ tân.'
+        ],
         DienTich: '34 m²',
         TienNghi: [
-            'Giường King cao cấp',
-            'Vòi sen đứng áp lực lớn',
-            'Máy sấy tóc Dyson',
+            'Giường King 1m8',
+            'Wi-Fi tốc độ cao',
+            'Bàn làm việc riêng',
             'Smart TV 50"',
-            'Mini bar và két an toàn',
-            'Bàn làm việc',
-            'Wifi tốc độ cao'
+            'Minibar & két sắt',
+            'Vòi sen áp lực lớn',
+            'Máy sấy tóc Dyson'
         ],
-        img: 'https://images.unsplash.com/photo-1611892440504-42a792e24d32?auto=format&fit=crop&w=1600&q=80'
+        img: [
+            'https://images.unsplash.com/photo-1611892440504-42a792e24d32?auto=format&fit=crop&w=1600&q=80',
+            'https://images.unsplash.com/photo-1590490360182-c33d57733427?auto=format&fit=crop&w=1400&q=80'
+        ]
     },
     {
         MaLoaiPhong: 'LP_TWIN',
         TenLoai: 'Phòng Cao Cấp Twin',
+        GiaSan: 200,
         GiaTieuChuan: 280,
         SucChua: 4,
-        MoTa: 'Phòng Twin rộng rãi, hai giường độc lập, phù hợp gia đình nhỏ hoặc nhóm bạn.',
+        Giuong: '2 giường đơn lớn (1m4 x 2m)',
+        MoTa: 'Phòng rộng rãi với hai giường độc lập, khu vực ngồi uống trà riêng và phòng tắm có cả bồn tắm nằm lẫn vòi sen đứng.',
+        MoTaChiTiet: [
+            'Phòng Cao Cấp Twin có diện tích 42 m², thiết kế hai giường đơn rộng rãi tạo sự thoải mái cho nhóm bạn, đồng nghiệp công tác hoặc gia đình nhỏ đến 4 khách.',
+            'Nội thất gỗ sáng màu kết hợp bàn làm việc, ghế thư giãn, tủ lạnh mini và TV 48 inch. Phòng tắm lát đá sạch sẽ với bồn tắm nằm và vòi sen tách biệt.',
+            'Giờ nhận phòng từ 14:00, trả phòng trước 12:00. Có thể yêu cầu thêm gối hoặc chuẩn bị giường trẻ em ở bước ghi chú.'
+        ],
         DienTich: '42 m²',
         TienNghi: [
-            'Hai giường Twin thoải mái',
+            '2 giường Twin rộng',
+            'Bồn tắm nằm & vòi sen',
+            'Khu vực bàn trà',
             'Bàn làm việc riêng',
             'Tủ lạnh mini',
             'TV LED 48"',
-            'Bàn ăn nhỏ',
-            'Phòng tắm với bồn và vòi sen'
+            'Wi-Fi tốc độ cao'
         ],
-        img: 'https://images.unsplash.com/photo-1582719478250-c89cae4dc85b?auto=format&fit=crop&w=1600&q=80'
+        img: [
+            'https://images.unsplash.com/photo-1582719478250-c89cae4dc85b?auto=format&fit=crop&w=1600&q=80',
+            'https://images.unsplash.com/photo-1566665797739-1674de7a421a?auto=format&fit=crop&w=1400&q=80'
+        ]
     },
     {
         MaLoaiPhong: 'LP_SUITE',
         TenLoai: 'SSA Executive Suite',
+        GiaSan: 600,
         GiaTieuChuan: 850,
         SucChua: 6,
-        MoTa: 'Executive Suite cao cấp với phòng khách riêng, khu vực tiếp khách và các tiện ích VIP, phù hợp khách VIP hoặc đoàn gia đình.',
+        Giuong: 'Phòng ngủ King + phòng khách riêng',
+        MoTa: 'Hạng phòng lớn nhất tại SSA Hotel với phòng khách tiếp đón tách biệt, tầm nhìn thoáng rộng tầng cao và hỗ trợ phục vụ tận phòng 24/7.',
+        MoTaChiTiet: [
+            'SSA Executive Suite rộng 85 m² ở các tầng cao (tầng 3–4), tách biệt hoàn toàn giữa không gian phòng ngủ yên tĩnh và phòng khách rộng rãi cho gia đình hoặc tiếp đối tác.',
+            'Trang bị hệ thống âm thanh Bose, bàn làm việc cỡ lớn, minibar tuyển chọn và phòng tắm rộng có bồn tắm nằm riêng. Hỗ trợ phục vụ món ăn tại phòng suốt 24/7.',
+            'Ưu tiên làm thủ tục nhận/trả phòng nhanh tại quầy lễ tân và hỗ trợ điều phối hành lý tận cửa phòng.'
+        ],
         DienTich: '85 m²',
         TienNghi: [
-            'Phòng khách riêng',
-            'Minibar cao cấp',
-            'Dịch vụ phòng 24/7',
-            'Bồn tắm nằm + vòi sen riêng',
+            'Phòng khách riêng biệt',
+            'Bồn tắm nằm cao cấp',
+            'Phục vụ phòng 24/7',
             'Hệ thống âm thanh Bose',
-            'Bàn làm việc lớn',
-            'Két sắt cỡ lớn'
+            'Minibar tuyển chọn',
+            'Bàn làm việc cỡ lớn',
+            'Két sắt an toàn cỡ lớn'
         ],
-        img: 'https://images.unsplash.com/photo-1631049307264-da0ec9d70304?auto=format&fit=crop&w=1600&q=80'
+        img: [
+            'https://images.unsplash.com/photo-1631049307264-da0ec9d70304?auto=format&fit=crop&w=1600&q=80',
+            'https://images.unsplash.com/photo-1578683010236-d716f9a3f461?auto=format&fit=crop&w=1400&q=80'
+        ]
     }
 ];
 
@@ -121,7 +152,14 @@ function dongBoDanhSachTheoKhoa(storageKey, defaults, idField) {
     const currentItems = docDuLieu(storageKey);
     const mergedItems = defaults.map(defaultItem => {
         const currentItem = currentItems.find(item => item[idField] === defaultItem[idField]);
-        return currentItem ? { ...defaultItem, ...currentItem } : defaultItem;
+        if (!currentItem) return defaultItem;
+        const merged = { ...defaultItem, ...currentItem };
+        if (storageKey === 'LoaiPhong') {
+            if (!currentItem.Giuong) merged.Giuong = defaultItem.Giuong;
+            if (!currentItem.MoTaChiTiet) merged.MoTaChiTiet = defaultItem.MoTaChiTiet;
+            if (typeof currentItem.img === 'string' && Array.isArray(defaultItem.img)) merged.img = defaultItem.img;
+        }
+        return merged;
     });
 
     currentItems.forEach(currentItem => {
@@ -141,8 +179,26 @@ function dongBoDuLieuMau() {
 // ==========================================
 // 2. HAM TIEN ICH
 // ==========================================
+let toastTimer = null;
+function hienThongBao(message, isError = false) {
+    const el = document.getElementById('site-toast');
+    if (!el) return;
+    el.textContent = message;
+    el.classList.toggle('is-error', Boolean(isError));
+    el.hidden = false;
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => { el.hidden = true; }, 4200);
+}
+
 function formatTien(value) {
-    return `$${Number(value || 0).toLocaleString('en-US')}`;
+    const num = Number(value || 0);
+    return `$${num.toLocaleString('en-US', { minimumFractionDigits: num % 1 ? 2 : 0, maximumFractionDigits: 2 })}`;
+}
+
+function layAnhChinhPhong(roomType) {
+    if (!roomType) return 'assets/hotel-hero.webp';
+    if (Array.isArray(roomType.img)) return roomType.img[0] || 'assets/hotel-hero.webp';
+    return String(roomType.img || '').split(',')[0].trim() || 'assets/hotel-hero.webp';
 }
 
 function parseNgay(value) {
@@ -221,54 +277,23 @@ let loaiPhongChoDangNhap = null;
 let boLocHangPhong = 'all';
 
 function hienThiTrangKhachHang() {
-    const bookingTop = document.getElementById('booking').getBoundingClientRect().top;
-    const navHeight = document.querySelector('.site-nav').offsetHeight;
+    const bookingEl = document.getElementById('booking');
+    const navEl = document.querySelector('.site-nav');
+    if (!bookingEl || !navEl) return;
+    const bookingTop = bookingEl.getBoundingClientRect().top;
+    const navHeight = navEl.offsetHeight;
     const dangDatPhong = bookingTop <= navHeight + 30;
     ['nav-home', 'nav-booking'].forEach(id => {
         const active = (id === 'nav-booking') === dangDatPhong;
         const link = document.getElementById(id);
+        if (!link) return;
         if (active) link.setAttribute('aria-current', 'page');
         else link.removeAttribute('aria-current');
     });
 }
 
 function renderHomeRooms() {
-    const container = document.getElementById('home-room-list');
-    if (!container) return;
-    container.replaceChildren();
-
-    docDuLieu('LoaiPhong').slice(0, 3).forEach((roomType, index) => {
-        const card = document.createElement('article');
-        card.className = 'home-room-card';
-
-        const image = document.createElement('img');
-        image.src = roomType.img || 'assets/hotel-hero.webp';
-        image.alt = roomType.TenLoai || 'Hạng phòng SSA Hotel';
-        image.loading = 'lazy';
-        card.append(image);
-
-        const copy = document.createElement('div');
-        copy.className = 'home-room-copy';
-        const label = document.createElement('span');
-        label.className = 'eyebrow';
-        label.textContent = `Không gian 0${index + 1}`;
-        const title = document.createElement('h3');
-        title.textContent = roomType.TenLoai;
-        const detail = document.createElement('p');
-        detail.textContent = `${roomType.DienTich || 'Phòng nghỉ'} · Tối đa ${roomType.SucChua || 2} khách`;
-        const button = document.createElement('button');
-        button.type = 'button';
-        button.className = 'text-link';
-        const available = demPhongSanSang(roomType.MaLoaiPhong) > 0;
-        button.textContent = available ? 'Xem hạng phòng ↗' : 'Xem các lựa chọn khác ↗';
-        button.addEventListener('click', () => {
-            window.location.hash = 'booking';
-            document.getElementById('booking')?.scrollIntoView();
-        });
-        copy.append(label, title, detail, button);
-        card.append(copy);
-        container.append(card);
-    });
+    // Danh sách hạng phòng đã được hiển thị trực tiếp ngay dưới banner để khách không phải xem lặp lại.
 }
 
 function tiepTucDatPhongSauDangNhap() {
@@ -304,10 +329,21 @@ function khoiTaoTimPhong() {
     ['search-checkout', 'search-rooms', 'search-adults', 'search-children'].forEach(id => {
         document.getElementById(id).addEventListener('change', renderRooms);
     });
+    document.querySelectorAll('[data-step-target]').forEach(btn => {
+        btn.addEventListener('click', () => {
+            const input = document.getElementById(btn.dataset.stepTarget);
+            if (!input) return;
+            const min = Number(input.min || 0);
+            const max = Number(input.max || 99);
+            const next = Math.min(max, Math.max(min, Number(input.value || 0) + Number(btn.dataset.step)));
+            input.value = next;
+            renderRooms();
+        });
+    });
     document.getElementById('stay-search').addEventListener('submit', event => {
         event.preventDefault();
         renderRooms();
-        document.getElementById('room-list-container').scrollIntoView({ block: 'start' });
+        document.getElementById('room-list-container').scrollIntoView({ behavior: 'smooth', block: 'start' });
     });
     document.querySelector('.room-category-tabs').addEventListener('click', event => {
         const button = event.target.closest('[data-room-category]');
@@ -336,6 +372,17 @@ function layTieuChiTimPhong() {
     return { start, end, rooms, adults, children, nights, valid };
 }
 
+function layUuDaiChoHangPhong(maLoaiPhong, start, end) {
+    if (typeof layDanhSachKhuyenMaiHieuLuc !== 'function') return null;
+    const promos = layDanhSachKhuyenMaiHieuLuc().filter(p => p.type === maLoaiPhong && (!start || p.start <= start) && (!end || p.end >= end));
+    if (!promos.length) return null;
+    if (window.maKhuyenMaiDangChon) {
+        const chosen = promos.find(p => p.code === window.maKhuyenMaiDangChon.code);
+        if (chosen) return chosen;
+    }
+    return promos.sort((a, b) => Number(b.percent) - Number(a.percent))[0];
+}
+
 function renderRooms() {
     const container = document.getElementById('room-list-container');
     if (!container) return;
@@ -343,7 +390,7 @@ function renderRooms() {
     const search = layTieuChiTimPhong();
     const feedback = document.getElementById('search-feedback');
     if (!search.valid) {
-        feedback.textContent = 'Vui lòng chọn ngày trả sau ngày nhận và nhập số phòng, số khách hợp lệ.';
+        feedback.textContent = 'Vui lòng chọn ngày trả sau ngày nhận và số phòng, số khách hợp lệ.';
         container.replaceChildren();
         return;
     }
@@ -351,36 +398,60 @@ function renderRooms() {
         const isSuite = roomType.MaLoaiPhong === 'LP_SUITE' || /suite/i.test(roomType.TenLoai || '');
         return boLocHangPhong === 'all' || (boLocHangPhong === 'suite') === isSuite;
     });
-    feedback.textContent = `${roomTypes.length} hạng phòng · ${search.nights} đêm · ${search.rooms} phòng · ${search.adults + search.children} khách/phòng`;
+    const totalGuests = search.adults + search.children;
+    feedback.textContent = `${roomTypes.length} hạng phòng · ${search.nights} đêm · ${search.rooms} phòng · ${totalGuests} khách/phòng`;
     if (!roomTypes.length) {
-        container.innerHTML = '<p class="room-empty-message">Chưa có hạng phòng trong nhóm này. Vui lòng chọn nhóm khác.</p>';
+        container.innerHTML = '<p class="room-empty-message">Chưa có hạng phòng phù hợp trong nhóm này. Vui lòng chọn nhóm khác.</p>';
         return;
     }
     container.innerHTML = roomTypes.map(roomType => {
         const availableCount = demPhongTrongKhoangNgay(roomType.MaLoaiPhong, search.start, search.end);
-        const disabled = availableCount < search.rooms || search.adults + search.children > Number(roomType.SucChua || 2);
-        const amenities = Array.isArray(roomType.TienNghi) ? roomType.TienNghi.slice(0, 3) : [];
+        const cap = Number(roomType.SucChua || 2);
+        const overCapacity = totalGuests > cap;
+        const notEnoughRooms = availableCount < search.rooms;
+        const disabled = overCapacity || notEnoughRooms;
+        const amenities = Array.isArray(roomType.TienNghi) ? roomType.TienNghi.slice(0, 4) : [];
         const maLoaiPhong = escapeHTML(roomType.MaLoaiPhong);
+        const baseRate = Number(roomType.GiaTieuChuan || 0);
+        const promo = layUuDaiChoHangPhong(roomType.MaLoaiPhong, search.start, search.end);
+        const effectiveRate = promo ? Math.round(baseRate * (1 - Number(promo.percent) / 100) * 100) / 100 : baseRate;
+        const totalEstimate = Math.round(effectiveRate * search.nights * search.rooms * 100) / 100;
+
+        let statusReason = '';
+        if (overCapacity) statusReason = `Phòng chứa tối đa ${cap} khách/phòng.`;
+        else if (notEnoughRooms) statusReason = availableCount ? `Chỉ còn ${availableCount} phòng trống ngày này.` : 'Hết phòng trong khoảng ngày đã chọn.';
 
         return `
         <article class="booking-room-card" data-room-id="${maLoaiPhong}">
             <div class="booking-room-photo">
-                <img src="${escapeHTML(roomType.img || 'assets/hotel-hero.webp')}" alt="${escapeHTML(roomType.TenLoai)}" loading="lazy">
+                <img src="${escapeHTML(layAnhChinhPhong(roomType))}" alt="${escapeHTML(roomType.TenLoai)}" loading="lazy">
+                <span class="room-avail-tag ${availableCount === 0 ? 'is-soldout' : ''}">
+                    ${availableCount > 0 ? `Còn ${availableCount} phòng trống` : 'Hết phòng ngày này'}
+                </span>
             </div>
             <div class="booking-room-content">
-                <span class="eyebrow">${escapeHTML(roomType.DienTich || 'Phòng nghỉ')} · tối đa ${Number(roomType.SucChua || 2)} khách/phòng</span>
+                <div class="room-meta-line">
+                    <span>${escapeHTML(roomType.DienTich || '34 m²')}</span>
+                    <span>${escapeHTML(roomType.Giuong || 'Giường lớn')}</span>
+                    <span>Tối đa ${cap} khách</span>
+                </div>
                 <h3>${escapeHTML(roomType.TenLoai)}</h3>
                 <p class="booking-room-description">${escapeHTML(roomType.MoTa || 'Không gian lưu trú tại SSA Hotel.')}</p>
                 <ul class="booking-room-amenities">${amenities.map(item => `<li>${escapeHTML(item)}</li>`).join('')}</ul>
-                <button type="button" class="booking-details-link" data-room-detail="${maLoaiPhong}">Xem chi tiết phòng <span aria-hidden="true">↗</span></button>
+                <button type="button" class="booking-details-link" data-room-detail="${maLoaiPhong}">Xem ảnh &amp; chi tiết phòng</button>
             </div>
             <div class="booking-room-rate">
-                <span class="eyebrow">Giá tiêu chuẩn</span>
-                <strong>${formatTien(roomType.GiaTieuChuan)}</strong><small>/ phòng / đêm</small>
-                <p>${availableCount} phòng sẵn sàng trong ngày đã chọn</p>
-                <button type="button" data-book-room="${maLoaiPhong}" ${disabled ? 'disabled' : ''}>${disabled ? 'Không phù hợp / hết phòng' : 'Chọn hạng phòng'}</button>
-                <span class="rate-note">Thuế và ưu đãi được tính ở bước tiếp theo.</span>
+                ${promo ? `<span class="rate-promo-pill">Mã ${escapeHTML(promo.code)} · Giảm ${Number(promo.percent)}%</span>` : '<span class="eyebrow">Giá tiêu chuẩn</span>'}
+                <div class="rate-price-row">
+                    ${promo ? `<span class="rate-original">${formatTien(baseRate)}</span>` : ''}
+                    <strong>${formatTien(effectiveRate)}</strong>
+                    <small>/ đêm</small>
                 </div>
+                <p class="rate-stay-total">Tạm tính ${search.nights} đêm (${search.rooms} phòng): <strong>${formatTien(totalEstimate)}</strong></p>
+                ${statusReason ? `<p class="rate-warning">${escapeHTML(statusReason)}</p>` : ''}
+                <button type="button" data-book-room="${maLoaiPhong}" ${disabled ? 'disabled' : ''}>${disabled ? 'Chưa phù hợp' : 'Đặt phòng ngay'}</button>
+                <span class="rate-note">Thanh toán tại quầy lễ tân · Miễn phí hủy trước 24 giờ.</span>
+            </div>
         </article>`;
     }).join('');
 }
@@ -448,6 +519,7 @@ function xuLyDangNhap(e) {
     dongModal('login-modal');
     checkLoginStatus();
     taiDuLieuProfile();
+    hienThongBao(`Chào mừng ${safeUser.HoTen} quay trở lại SSA Hotel.`);
     tiepTucDatPhongSauDangNhap();
 }
 
@@ -483,7 +555,7 @@ function xuLyDangKy(e) {
     error?.classList.add('hidden');
 
     if (!/^[a-zA-Z0-9_]{3,20}$/.test(username)) {
-        hienLoiDangKy('Tên đăng nhập chỉ dùng chữ, số, dấu gạch dưới và dài 3-20 ký tự.');
+        hienLoiDangKy('Tên đăng nhập chỉ dùng chữ, số, dấu gạch dưới và dài 3–20 ký tự.');
         return;
     }
 
@@ -518,7 +590,7 @@ function xuLyDangKy(e) {
     checkLoginStatus();
     taiDuLieuProfile();
 
-    alert(`Đăng ký thành công! Chào mừng ${name} đến với SSA Hotel.`);
+    hienThongBao(`Tạo tài khoản thành công. Xin chào ${name}!`);
     tiepTucDatPhongSauDangNhap();
 }
 
@@ -527,7 +599,7 @@ function xuLyDangXuat() {
     localStorage.removeItem('CurrentUser');
     checkLoginStatus();
     taiDuLieuProfile();
-    alert('Đã đăng xuất thành công!');
+    hienThongBao('Bạn đã đăng xuất khỏi tài khoản.');
 }
 
 function taiDuLieuProfile() {
@@ -538,38 +610,13 @@ function taiDuLieuProfile() {
         if (document.getElementById('prof-name')) document.getElementById('prof-name').innerText = '---';
         if (document.getElementById('prof-phone')) document.getElementById('prof-phone').innerText = '---';
         if (document.getElementById('prof-email')) document.getElementById('prof-email').innerText = '---';
-        if (historyList) historyList.innerHTML = '<p class="text-sm text-gray-400 italic mt-4">Vui lòng đăng nhập để xem lịch sử lưu trú.</p>';
+        if (historyList) historyList.innerHTML = '<p class="text-sm text-gray-500 mt-2">Vui lòng đăng nhập để xem lịch sử lưu trú.</p>';
         return;
     }
 
     document.getElementById('prof-name').innerText = user.HoTen;
     document.getElementById('prof-phone').innerText = user.SDT;
-    document.getElementById('prof-email').innerText = user.Email;
-
-    const bookings = docDuLieu('PhieuDatPhong')
-        .filter(booking => booking.MaKH === user.MaKH)
-        .reverse();
-
-    if (bookings.length === 0) {
-        historyList.innerHTML = '<p class="text-sm text-gray-400 italic mt-4">Chưa có giao dịch lưu trú nào.</p>';
-    } else {
-        historyList.innerHTML = bookings.map(booking => {
-            const roomType = timLoaiPhong(booking.MaLoaiPhong);
-            const nights = booking.SoDem || tinhSoDem(booking.NgayNhanDuKien, booking.NgayTraDuKien);
-            const total = booking.TongTienDuKien || (roomType?.GiaTieuChuan || 0) * nights;
-
-            return `
-            <div class="bg-gray-50 p-4 border flex justify-between items-center gap-4 mb-2">
-                <div>
-                    <p class="font-serif text-lg text-dark">${roomType?.TenLoai || 'Phòng SSA'} (Phòng ${booking.MaPhong})</p>
-                    <p class="text-xs text-gray-500">Nhận: ${booking.NgayNhanDuKien} - Trả: ${booking.NgayTraDuKien}</p>
-                    <p class="text-xs text-gray-500">${nights} đêm · ${booking.SoKhach || 1} khách · Tổng dự kiến ${formatTien(total)}</p>
-                    ${booking.GhiChu ? `<p class="text-xs text-gray-500 mt-2">Ghi chú: ${booking.GhiChu}</p>` : ''}
-                </div>
-                <span class="shrink-0 text-[10px] font-bold uppercase text-gold border border-gold px-2 py-1">${booking.TrangThai}</span>
-            </div>`;
-        }).join('');
-    }
+    document.getElementById('prof-email').innerText = user.Email || 'Chưa cập nhật';
 }
 
 // ==========================================
@@ -579,14 +626,14 @@ function chuanBiDatPhong(maLoaiPhong) {
     const user = docDuLieu('CurrentUser', null);
     if (!user) {
         loaiPhongChoDangNhap = maLoaiPhong;
-        alert('Vui lòng đăng nhập để đặt phòng!');
+        hienThongBao('Vui lòng đăng nhập hoặc tạo tài khoản để hoàn tất đặt phòng.');
         moModal('login-modal');
         return;
     }
 
     const roomType = timLoaiPhong(maLoaiPhong);
     if (!roomType) {
-        alert('Không tìm thấy hạng phòng này.');
+        hienThongBao('Không tìm thấy hạng phòng này.', true);
         return;
     }
 
@@ -600,9 +647,9 @@ function chuanBiDatPhong(maLoaiPhong) {
     document.getElementById('booking-room-id').value = maLoaiPhong;
     document.getElementById('booking-room-name').innerText = roomType.TenLoai;
     const roomImage = document.getElementById('booking-room-image');
-    roomImage.src = roomType.img || 'assets/hotel-hero.webp';
+    roomImage.src = layAnhChinhPhong(roomType);
     roomImage.alt = roomType.TenLoai;
-    document.getElementById('booking-room-facts').textContent = `${roomType.DienTich || 'Phòng nghỉ'} · Tối đa ${roomType.SucChua || 2} khách/phòng`;
+    document.getElementById('booking-room-facts').textContent = `${roomType.DienTich || '34 m²'} · ${roomType.Giuong || 'Giường lớn'} · Tối đa ${roomType.SucChua || 2} khách/phòng`;
     document.getElementById('booking-room-description').textContent = roomType.MoTa || '';
     document.getElementById('booking-room-amenities').replaceChildren(...(Array.isArray(roomType.TienNghi) ? roomType.TienNghi.slice(0, 5) : []).map(item => {
         const li = document.createElement('li');
@@ -611,7 +658,7 @@ function chuanBiDatPhong(maLoaiPhong) {
     }));
     document.getElementById('bk-name').value = user.HoTen;
     document.getElementById('bk-phone').value = user.SDT;
-    document.getElementById('bk-email').value = user.Email;
+    document.getElementById('bk-email').value = user.Email || '';
     document.getElementById('bk-note') && (document.getElementById('bk-note').value = '');
     const roomsInput = document.getElementById('bk-rooms');
     const roomsMaxField = document.getElementById('bk-rooms-max');
@@ -639,127 +686,11 @@ function chuanBiDatPhong(maLoaiPhong) {
 }
 
 function capNhatTomTatDatPhong() {
-    const maLoaiPhong = document.getElementById('booking-room-id')?.value;
-    const roomType = timLoaiPhong(maLoaiPhong);
-    const checkIn = document.getElementById('bk-checkin')?.value;
-    const checkOut = document.getElementById('bk-checkout')?.value;
-    const summary = document.getElementById('booking-summary');
-
-    if (!roomType || !summary) return;
-
-    const nights = tinhSoDem(checkIn, checkOut);
-    if (nights <= 0) {
-        summary.classList.add('hidden');
-        return;
-    }
-
-    const perRoomTotal = nights * Number(roomType.GiaTieuChuan || 0);
-    const roomsRequested = Number(document.getElementById('bk-rooms')?.value || 1);
-    const availableCount = demPhongTrongKhoangNgay(maLoaiPhong, checkIn, checkOut);
-    const roomsToUse = Math.min(Math.max(1, roomsRequested), Math.max(0, availableCount));
-    const totalAll = perRoomTotal * roomsToUse;
-
-    document.getElementById('summary-nights').innerText = `${nights} đêm`;
-    document.getElementById('summary-price').innerText = `${formatTien(roomType.GiaTieuChuan)} / đêm`;
-    document.getElementById('summary-total').innerText = formatTien(totalAll);
-    document.getElementById('bk-deposit').value = Math.min(totalAll, Math.max(100, Math.round(totalAll * 0.2)));
-    document.getElementById('bk-rooms-max') && (document.getElementById('bk-rooms-max').value = availableCount);
-    document.getElementById('bk-rooms') && (document.getElementById('bk-rooms').max = Math.max(1, availableCount));
-    summary.classList.remove('hidden');
-}
-
-function timPhongTrong(maLoaiPhong, checkIn, checkOut) {
-    const rooms = docDuLieu('Phong');
-    const bookings = docDuLieu('PhieuDatPhong');
-
-    return rooms.find(room => (
-        room.MaLoaiPhong === maLoaiPhong &&
-        room.TrangThaiVeSinh === ROOM_READY &&
-        !phongBiGiuTrongKhoangNgay(room.MaPhong, checkIn, checkOut, bookings)
-    ));
+    // Được ghi đè bởi workflows.js để tính giá, thuế và khuyến mãi đồng nhất với PMS
 }
 
 function xuLyDatPhong(e) {
     e.preventDefault();
-
-    const user = docDuLieu('CurrentUser', null);
-    if (!user) {
-        alert('Phiên đăng nhập đã hết. Vui lòng đăng nhập lại!');
-        dongModal('booking-modal');
-        moModal('login-modal');
-        return;
-    }
-
-    const maLoaiPhong = document.getElementById('booking-room-id').value;
-    const roomType = timLoaiPhong(maLoaiPhong);
-    const checkIn = document.getElementById('bk-checkin').value;
-    const checkOut = document.getElementById('bk-checkout').value;
-    const guests = Number(document.getElementById('bk-guests').value || 1);
-    const nights = tinhSoDem(checkIn, checkOut);
-    const today = parseNgay(formatNgayISO(new Date()));
-
-    if (!roomType) {
-        alert('Không tìm thấy hạng phòng cần đặt.');
-        return;
-    }
-
-    if (parseNgay(checkIn) < today) {
-        alert('Ngày nhận phòng không được nhỏ hơn ngày hiện tại.');
-        return;
-    }
-
-    if (nights <= 0) {
-        alert('Lỗi: Ngày trả phòng phải sau ngày nhận phòng!');
-        return;
-    }
-
-    if (guests < 1 || guests > (roomType.SucChua || 6)) {
-        alert(`Số khách của ${roomType.TenLoai} phải từ 1 đến ${roomType.SucChua || 6}.`);
-        return;
-    }
-
-    const roomsCount = Number(document.getElementById('bk-rooms')?.value || 1);
-    const availableRooms = timNhieuPhongTrong(maLoaiPhong, checkIn, checkOut, roomsCount);
-    if (!availableRooms || availableRooms.length < roomsCount) {
-        alert('Số lượng phòng yêu cầu vượt quá số phòng trống trong khoảng ngày đã chọn. Vui lòng giảm số phòng hoặc đổi ngày.');
-        return;
-    }
-
-    const perRoomTotal = nights * Number(roomType.GiaTieuChuan || 0);
-    const totalAll = perRoomTotal * roomsCount;
-    const deposit = Number(document.getElementById('bk-deposit').value || 0);
-    const bookings = docDuLieu('PhieuDatPhong');
-    const note = String(document.getElementById('bk-note')?.value || '').trim();
-
-    availableRooms.forEach((room, idx) => {
-        const newBooking = {
-            MaPDP: `PDP${Date.now()}${idx}`,
-            MaKH: user.MaKH,
-            MaLoaiPhong: maLoaiPhong,
-            MaPhong: room.MaPhong,
-            NgayNhanDuKien: checkIn,
-            NgayTraDuKien: checkOut,
-            SoKhach: guests,
-            SoDem: nights,
-            DonGia: Number(roomType.GiaTieuChuan || 0),
-            TienCoc: Math.round(deposit / roomsCount),
-            GhiChu: note,
-            TongTienDuKien: perRoomTotal,
-            NgayTao: new Date().toISOString(),
-            TrangThai: 'Chờ nhận phòng'
-        };
-
-        bookings.push(newBooking);
-    });
-
-    luuDuLieu('PhieuDatPhong', bookings);
-
-    alert(`ĐẶT PHÒNG THÀNH CÔNG!\n\nHệ thống đã giữ ${roomsCount} phòng.\nMã tham chiếu (ví dụ): PDP${Date.now()}\nSố đêm: ${nights}\nTổng dự kiến: ${formatTien(totalAll)}\nTiền cọc: ${formatTien(deposit)}`);
-    dongModal('booking-modal');
-    document.getElementById('booking-form').reset();
-    document.getElementById('booking-summary')?.classList.add('hidden');
-    renderRooms();
-    taiDuLieuProfile();
 }
 
 // =============================
@@ -778,38 +709,38 @@ function escapeHTML(value) {
 
 function openRoomModal(maLoaiPhong) {
     const roomType = timLoaiPhong(maLoaiPhong);
-    if (!roomType) return alert('Không tìm thấy hạng phòng');
+    if (!roomType) return hienThongBao('Không tìm thấy hạng phòng.', true);
 
     const imgs = Array.isArray(roomType.img) ? roomType.img : String(roomType.img || '').split(',').map(s => s.trim()).filter(Boolean);
-    roomModalState.images = imgs.length ? imgs : [''];
+    roomModalState.images = imgs.length ? imgs : ['assets/hotel-hero.webp'];
     roomModalState.idx = 0;
     roomModalState.currentType = roomType;
 
     document.getElementById('detail-room-name').innerText = roomType.TenLoai || '';
     document.getElementById('detail-room-price').innerText = formatTien(roomType.GiaTieuChuan || 0);
     document.getElementById('detail-room-cap').innerText = roomType.SucChua || 1;
-    document.getElementById('detail-room-area').innerText = roomType.DienTich ? `Diện tích: ${escapeHTML(roomType.DienTich)}` : 'Diện tích: -';
+    document.getElementById('detail-room-area').innerText = `Diện tích: ${roomType.DienTich || '-'} · ${roomType.Giuong || ''}`;
     document.getElementById('detail-room-short').innerText = roomType.MoTa || '';
+
+    const detailBookBtn = document.getElementById('detail-book-btn');
+    if (detailBookBtn) {
+        detailBookBtn.onclick = () => {
+            dongModal('room-detail-modal');
+            chuanBiDatPhong(roomType.MaLoaiPhong);
+        };
+    }
 
     updateRoomModalImages();
 
-    // populate amenities (use provided list or fallback)
     const amenitiesEl = document.getElementById('detail-room-amenities');
-    const defaultAmenities = ['Khu vực làm việc', 'TV màn hình', 'Bàn làm việc', 'Tủ lạnh', 'Máy sấy tóc', 'Wi-Fi miễn phí', 'Két sắt', 'Loa Bluetooth'];
-    const amenities = Array.isArray(roomType.TienNghi) && roomType.TienNghi.length ? roomType.TienNghi : defaultAmenities;
+    const amenities = Array.isArray(roomType.TienNghi) && roomType.TienNghi.length ? roomType.TienNghi : ['Wi-Fi tốc độ cao', 'Bàn làm việc', 'Minibar', 'Két sắt'];
     amenitiesEl.innerHTML = amenities.map(a => `<li>${escapeHTML(a)}</li>`).join('');
 
-    // fetch extended description from internet (fallback to MoTa)
     const longEl = document.getElementById('detail-room-long');
-    longEl.innerHTML = '<p class="text-xs text-gray-400">Đang tải nội dung mở rộng...</p>';
-    fetch('https://loripsum.net/api/2/short/plaintext').then(r => {
-        if (!r.ok) throw new Error('fetch failed');
-        return r.text();
-    }).then(txt => {
-        longEl.innerHTML = `<p>${escapeHTML(txt.trim())}</p>`;
-    }).catch(() => {
-        longEl.innerHTML = `<p>${escapeHTML(roomType.MoTa || 'Không có mô tả chi tiết.')}</p>`;
-    });
+    const paragraphs = Array.isArray(roomType.MoTaChiTiet) && roomType.MoTaChiTiet.length
+        ? roomType.MoTaChiTiet
+        : [roomType.MoTa || 'Không gian lưu trú tiện nghi tại SSA Hotel.', 'Nhận phòng từ 14:00, trả phòng trước 12:00. Thanh toán trực tiếp tại quầy lễ tân.'];
+    longEl.innerHTML = paragraphs.map(p => `<p>${escapeHTML(p)}</p>`).join('');
 
     moModal('room-detail-modal');
 }
@@ -822,8 +753,8 @@ function updateRoomModalImages() {
     if (main) main.src = imgs[idx] || '';
     if (thumbs) {
         thumbs.innerHTML = imgs.map((u, i) => `
-            <img src="${escapeHTML(u)}" onclick="(function(){roomModalState.idx=${i}; updateRoomModalImages();})();" class="w-20 h-14 object-cover rounded cursor-pointer border ${i===idx ? 'border-gold' : 'border-gray-200'}">`
-        ).join('');
+            <img src="${escapeHTML(u)}" alt="Ảnh phòng ${i + 1}" onclick="(function(){roomModalState.idx=${i}; updateRoomModalImages();})();" class="w-20 h-14 object-cover cursor-pointer border ${i === idx ? 'border-[#1f332b] border-2' : 'border-[#dedbd1]'}">
+        `).join('');
     }
 }
 
@@ -860,13 +791,22 @@ function ganSuKienForm() {
 
     document.getElementById('bk-checkout')?.addEventListener('change', capNhatTomTatDatPhong);
     document.getElementById('bk-guests')?.addEventListener('change', capNhatTomTatDatPhong);
+
+    // Đóng modal khi bấm phím ESC hoặc click ra ngoài vùng hộp thoại
+    document.addEventListener('keydown', e => {
+        if (e.key !== 'Escape') return;
+        ['login-modal', 'register-modal', 'profile-modal', 'room-detail-modal', 'booking-modal'].forEach(dongModal);
+    });
+    ['login-modal', 'register-modal', 'profile-modal', 'room-detail-modal'].forEach(id => {
+        const el = document.getElementById(id);
+        el?.addEventListener('click', e => { if (e.target === el) dongModal(id); });
+    });
 }
 
 window.addEventListener('DOMContentLoaded', () => {
     initDB();
     khoiTaoTimPhong();
     renderRooms();
-    renderHomeRooms();
     checkLoginStatus();
     taiDuLieuProfile();
     ganSuKienForm();
