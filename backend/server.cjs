@@ -1,9 +1,9 @@
 const http = require('node:http');
 const fs = require('node:fs');
 const path = require('node:path');
-const db = require('../database/db.cjs');
+const db = require('./database/db.cjs');
 
-const root = path.resolve(__dirname, '..');
+const feRoot = path.resolve(__dirname, '../frontend');
 const types = {
     '.html': 'text/html; charset=utf-8',
     '.js': 'text/javascript; charset=utf-8',
@@ -83,8 +83,8 @@ const server = http.createServer(async (req, res) => {
     }
 
     if (url.endsWith('/')) url += 'index.html';
-    const file = path.resolve(root, '.' + url);
-    if (!file.startsWith(root + path.sep) || !/^\/(index\.html|(?:User|Admin|shared)\/)/.test(url) || !types[path.extname(file)]) {
+    const file = path.resolve(feRoot, '.' + url);
+    if (!file.startsWith(feRoot + path.sep) || !/^\/(index\.html|(?:User|Admin|shared)\/)/.test(url) || !types[path.extname(file)]) {
         res.writeHead(404).end();
         return;
     }
