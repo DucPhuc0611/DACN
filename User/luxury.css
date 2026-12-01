@@ -40,7 +40,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 }
 .section-shell { width: min(100% - 48px, 1220px); margin-inline: auto; }
 .section-anchor { display: block; height: 0; scroll-margin-top: 84px; }
-#amenities, #reviews, #location, #offers { scroll-margin-top: 84px; }
+#amenities, #reviews, #location, #offers, #services-dining { scroll-margin-top: 84px; }
 #home-title:focus, #booking-title:focus { outline: none; }
 
 .text-link {
@@ -651,6 +651,42 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 }
 .rate-note { margin-top: 10px; color: var(--muted); font-size: 12px; line-height: 1.45; }
 
+/* Services & Dining Section (Flat, no drop shadow) */
+.services-section {
+    border-top: 1px solid var(--line);
+    background: #ffffff;
+    padding-block: 68px;
+}
+.service-book-btn {
+    flex-shrink: 0;
+    border: 1px solid var(--forest);
+    background: var(--forest);
+    color: #ffffff;
+    padding: 12px 20px;
+    font-size: 13.5px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: background .18s, border-color .18s;
+}
+.service-book-btn:hover { background: var(--accent); border-color: var(--accent); }
+.guest-menu-grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 18px;
+}
+.guest-menu-card {
+    border: 1px solid var(--line);
+    background: var(--surface);
+    padding: 20px 22px;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    gap: 12px;
+}
+.guest-menu-card h3 { color: var(--forest); font-size: 20px; font-weight: 600; margin-top: 4px; }
+.guest-menu-price { color: var(--forest); font-size: 18px; font-weight: 700; }
+.guest-menu-price span { color: var(--muted); font-size: 12px; font-weight: 400; }
+
 /* Amenities Section */
 .amenities-section {
     background: var(--cream);
@@ -1091,7 +1127,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
     .booking-room-photo { min-height: 220px; max-height: 280px; }
     .booking-room-rate { flex-direction: column; align-items: stretch; }
     .booking-room-rate button { width: 100%; margin-left: 0; }
-    .amenity-grid, .reviews-layout, .location-layout, .detail-amenities-grid { grid-template-columns: 1fr; }
+    .amenity-grid, .reviews-layout, .location-layout, .detail-amenities-grid, .guest-menu-grid { grid-template-columns: 1fr; }
     .promo-item { grid-template-columns: auto 1fr; }
     .promo-apply-btn { grid-column: 1 / -1; width: 100%; }
     .footer-inner { grid-template-columns: 1fr; gap: 28px; }

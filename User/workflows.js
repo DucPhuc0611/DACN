@@ -68,6 +68,13 @@ function layDanhSachKhuyenMaiHieuLuc() {
     }
 }
 
+function statusBadgeStyle(status) {
+    if (status === HotelPMS.S.staying) return 'background:#edf6f1;color:#1d6342;border:1px solid #c2decb;';
+    if (status === HotelPMS.S.pending) return 'background:#faf4e4;color:#8b6d43;border:1px solid #dfcfb6;';
+    if (status === HotelPMS.S.closed) return 'background:#f2f2ef;color:#4a534f;border:1px solid #d5d4cd;';
+    return 'background:#fdf2f1;color:#9c2b23;border:1px solid #e4c1be;';
+}
+
 function capNhatThanhKhuyenMaiDangChon() {
     const bar = document.getElementById('active-promo-bar');
     const txt = document.getElementById('active-promo-text');
@@ -113,6 +120,118 @@ function renderHeroPromotions() {
             </button>
         </article>`;
     }).join('');
+}
+
+function renderGuestServices() {
+    const box = document.getElementById('guest-menu-list');
+    if (!box) return;
+    const menu = guestPms.load().extra.menu || [];
+    if (!menu.length) {
+        box.innerHTML = '<p class="text-sm text-gray-500">Danh mục dịch vụ đang được cập nhật.</p>';
+        return;
+    }
+    box.innerHTML = menu.map(item => {
+        const groupLabel = item.kind === 'minibar' ? 'Minibar tại phòng' : 'Nhà hàng & dịch vụ';
+        return `<article class="guest-menu-card">
+            <div>
+                <span class="eyebrow">${escapeHTML(groupLabel)}</span>
+                <h3>${escapeHTML(item.name)}</h3>
+            </div>
+            <p class="guest-menu-price">${formatTien(item.price)} <span>/ lượt</span></p>
+        </article>`;
+    }).join('');
+}
+
+function hienThiXacNhanDatPhong(ids) {
+    const d = guestPms.load();
+    const created = ids.map(id => d.bookings.find(b => b.MaPDP === id)).filter(Boolean);
+    const dialog = document.getElementById('guest-request-dialog');
+    if (!dialog || !created.length) return;
+    const total = created.reduce((s, b) => s + guestPms.bill(b.MaPDP).total, 0);
+    const first = created[0];
+    const typeName = d.types.find(t => t.MaLoaiPhong === first.MaLoaiPhong)?.TenLoai || first.MaLoaiPhong;
+    dialog.innerHTML = `
+        <h2>Đặt phòng thành công</h2>
+        <p class="pms-note">Phòng đã được giữ chỗ ở trạng thái <strong>${escapeHTML(first.TrangThai)}</strong>. Bạn thanh toán trực tiếp tại quầy lễ tân khi nhận phòng.</p>
+        <div class="pms-panel" style="margin:12px 0;font-size:14px;">
+            <p><strong>Mã phiếu:</strong> ${escapeHTML(ids.join(', '))}</p>
+            <p><strong>Hạng phòng:</strong> ${escapeHTML(typeName)} (${created.length} phòng: ${escapeHTML(created.map(x => x.MaPhong).join(', '))})</p>
+            <p><strong>Lịch lưu trú:</strong> ${escapeHTML(first.NgayNhanDuKien)} → ${escapeHTML(first.NgayTraDuKien)} (${first.SoDem} đêm)</p>
+            ${first.MaKhuyenMai ? `<p><strong>Mã ưu đãi:</strong> ${escapeHTML(first.MaKhuyenMai)}</p>` : ''}
+            <p><strong>Tổng tạm tính:</strong> ${formatTien(total)} · <strong>Cọc đã thu:</strong> ${formatTien(0)}</p>
+        </div>
+        <div class="pms-actions">
+            <button type="button" class="pms-btn primary" id="confirm-open-profile">Xem hồ sơ &amp; lịch sử</button>
+            <button type="button" class="pms-btn" id="confirm-close">Đóng</button>
+        </div>`;
+    dialog.querySelector('#confirm-close').onclick = () => dialog.close();
+    dialog.querySelector('#confirm-open-profile').onclick = () => {
+        dialog.close();
+        moModal('profile-modal');
+    };
+    if (!dialog.open) dialog.showModal();
+}
+
+function moFormDatBanSpa() {
+    const user = docDuLieu('CurrentUser', null);
+    if (!user) {
+        hienThongBao('Vui lòng đăng nhập để đặt bàn nhà hàng hoặc lịch Spa.');
+        moModal('login-modal');
+        return;
+    }
+    const d = guestPms.load();
+    const activeBookings = d.bookings.filter(b => b.MaKH === user.MaKH && [HotelPMS.S.pending, HotelPMS.S.staying].includes(b.TrangThai));
+    const dialog = document.getElementById('guest-request-dialog');
+    if (!activeBookings.length) {
+        dialog.innerHTML = `<h2>Đặt bàn / suất hẹn Spa</h2>
+            <p class="pms-note">Bạn cần có ít nhất một lượt lưu trú đang hoạt động (Chờ nhận phòng hoặc Đã nhận phòng) để liên kết phiếu đặt bàn / Spa với hồ sơ khách hàng.</p>
+            <div class="pms-actions"><button type="button" class="pms-btn primary" id="svc-go-book">Chọn phòng ngay</button><button type="button" class="pms-btn" id="svc-close">Đóng</button></div>`;
+        dialog.querySelector('#svc-close').onclick = () => dialog.close();
+        dialog.querySelector('#svc-go-book').onclick = () => {
+            dialog.close();
+            document.getElementById('booking')?.scrollIntoView({ behavior: 'smooth' });
+        };
+        dialog.showModal();
+        return;
+    }
+    const todayDate = d.extra.businessDate || guestPms.today();
+    dialog.innerHTML = `<h2>Đặt bàn nhà hàng / Suất hẹn Spa</h2>
+        <p class="pms-note">Yêu cầu đặt chỗ sẽ được chuyển trực tiếp tới bộ phận phục vụ để giữ bàn hoặc lịch Spa cho phòng của bạn.</p>
+        <form class="pms-form">
+            <label>Lượt lưu trú áp dụng
+                <select name="booking" required>${activeBookings.map(b => `<option value="${escapeHTML(b.MaPDP)}">${escapeHTML(b.MaPhong + ' · ' + b.MaPDP + ' (' + b.TrangThai + ')')}</option>`).join('')}</select>
+            </label>
+            <label>Loại dịch vụ
+                <select name="area" required><option value="Đặt bàn Nhà hàng">Đặt bàn Nhà hàng</option><option value="Đặt suất hẹn Spa">Đặt suất hẹn Spa</option><option value="Phục vụ tại phòng (Room Service)">Phục vụ tại phòng (Room Service)</option></select>
+            </label>
+            <label>Ngày &amp; giờ dự kiến<input name="time" type="datetime-local" required value="${escapeHTML(todayDate + 'T19:00')}"></label>
+            <label>Số lượng khách<input name="guests" type="number" min="1" max="20" value="2" required></label>
+            <label>Ghi chú món ăn / yêu cầu riêng<textarea name="note" required maxlength="1000" placeholder="Ví dụ: bàn gần cửa sổ, không dùng hải sản, massage thư giãn 60 phút..."></textarea></label>
+            <p role="alert" class="pms-error" hidden></p>
+            <div class="pms-actions"><button type="submit" class="pms-btn primary">Gửi yêu cầu giữ chỗ</button><button type="button" class="pms-btn" id="svc-cancel">Đóng</button></div>
+        </form>`;
+    dialog.querySelector('#svc-cancel').onclick = () => dialog.close();
+    dialog.querySelector('form').onsubmit = async ev => {
+        ev.preventDefault();
+        const btn = ev.submitter;
+        btn.disabled = true;
+        try {
+            const f = Object.fromEntries(new FormData(ev.target));
+            const summary = `[${f.area}] Thời gian: ${f.time.replace('T', ' ')} · ${f.guests} khách · ${f.note.trim()}`;
+            await guestWrite(() => guestPms.request(user, f.booking, 'Dịch vụ', summary));
+            dialog.close();
+            taiDuLieuProfile();
+            hienThongBao('Đã gửi yêu cầu giữ chỗ dịch vụ tới lễ tân.');
+            moModal('profile-modal');
+        } catch (err) {
+            const box = ev.target.querySelector('[role=alert]');
+            box.hidden = false;
+            box.textContent = err.message;
+        } finally {
+            btn.disabled = false;
+        }
+    };
+    dialog.showModal();
 }
 
 function renderBookingPromoChips(maLoaiPhong) {
@@ -241,7 +360,7 @@ xuLyDatPhong = async function (e) {
         document.getElementById('booking-summary').classList.add('hidden');
         renderRooms();
         taiDuLieuProfile();
-        hienThongBao(`Đặt phòng thành công! Mã phiếu: ${ids.join(', ')}. Xem chi tiết trong mục Hồ sơ.`);
+        hienThiXacNhanDatPhong(ids);
     } catch (error) {
         hienThongBao(error.message, true);
     } finally {
@@ -266,21 +385,33 @@ taiDuLieuProfile = function () {
     list.innerHTML = bs.map(b => {
         const bill = guestPms.bill(b.MaPDP);
         const active = [HotelPMS.S.pending, HotelPMS.S.staying].includes(b.TrangThai);
-        const roomName = timLoaiPhong(b.MaLoaiPhong)?.TenLoai || 'Phòng SSA';
-        return `<article class="pms-panel">
-            <strong>${escapeHTML(roomName)} · Phòng ${escapeHTML(b.MaPhong)} · ${escapeHTML(b.TrangThai)}</strong>
-            <p class="pms-note">Nhận ${escapeHTML(b.NgayNhanDuKien)} → Trả ${escapeHTML(b.NgayTraDuKien)}${b.MaKhuyenMai ? ` · Mã ${escapeHTML(b.MaKhuyenMai)}` : ''}</p>
-            <p>Tổng chi phí: <strong>${formatTien(bill.total)}</strong> · Cọc đã thu: ${formatTien(bill.deposit)}</p>
-            <p>${bill.id ? 'Đã tất toán' : 'Cần thanh toán / hoàn lại'}: <strong>${formatTien(bill.due)}</strong></p>
-            ${bill.lines.map(l => `<p class="pms-note">${escapeHTML(l.label)}: ${formatTien(l.amount)}</p>`).join('')}
+        const typeName = d.types.find(t => t.MaLoaiPhong === b.MaLoaiPhong)?.TenLoai || b.MaLoaiPhong;
+        const reqs = d.extra.requests.filter(q => q.booking === b.MaPDP);
+        const dueLabel = bill.id ? 'Đã tất toán' : (bill.due > 0 ? 'Cần thu thêm' : (bill.due < 0 ? 'Hoàn cọc dư' : 'Đã đủ'));
+        return `<article class="pms-panel" style="margin-bottom:12px;">
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
+                <strong>${escapeHTML(typeName)} · Phòng ${escapeHTML(b.MaPhong)}</strong>
+                <span style="font-size:11px;font-weight:600;padding:3px 9px;${statusBadgeStyle(b.TrangThai)}">${escapeHTML(b.TrangThai)}</span>
+            </div>
+            <p class="pms-note" style="margin-top:6px;">Mã phiếu: ${escapeHTML(b.MaPDP)} · ${escapeHTML(b.NgayNhanDuKien)} → ${escapeHTML(b.NgayTraDuKien)}${b.MaKhuyenMai ? ` · Mã ${escapeHTML(b.MaKhuyenMai)}` : ''}</p>
+            <div style="margin:10px 0;padding:10px 12px;background:#ffffff;border:1px solid #dedbd1;font-size:13px;">
+                <p>Tiền phòng: <strong>${formatTien(bill.roomTotal)}</strong> · Dịch vụ/điều chỉnh: <strong>${formatTien(bill.service)}</strong> · Thuế (${bill.taxRate}%): <strong>${formatTien(bill.tax)}</strong></p>
+                <p style="margin-top:4px;">Tổng chi phí: <strong>${formatTien(bill.total)}</strong> · Cọc đã thu: <strong>${formatTien(bill.deposit)}</strong> · ${dueLabel}: <strong>${formatTien(Math.abs(bill.due))}</strong></p>
+                ${bill.lines.length ? `<div style="margin-top:6px;border-top:1px dashed #d8d4c8;padding-top:6px;">${bill.lines.map(l => `<p class="pms-note" style="margin:3px 0;">• ${escapeHTML(l.label)}: ${formatTien(l.amount)}</p>`).join('')}</div>` : ''}
+            </div>
             ${b.GhiChu ? `<p class="pms-note">Ghi chú: ${escapeHTML(b.GhiChu)}</p>` : ''}
-            ${active ? `<button class="pms-btn" data-guest-request="${escapeHTML(b.MaPDP)}">Gửi yêu cầu cho lễ tân</button>` : ''}
-            ${d.extra.requests.filter(q => q.booking === b.MaPDP).map(q => `<p class="pms-note">${escapeHTML(q.kind)}: ${escapeHTML(q.note)} — ${escapeHTML(q.status)}${q.response ? ' · Phản hồi: ' + escapeHTML(q.response) : ''}</p>`).join('')}
+            ${active ? `<div class="pms-actions" style="margin-top:8px;"><button class="pms-btn" data-guest-request="${escapeHTML(b.MaPDP)}">Gửi yêu cầu cho lễ tân</button></div>` : ''}
+            ${reqs.length ? `<div style="margin-top:10px;border-top:1px solid #e5e2d9;padding-top:8px;"><p class="pms-note" style="margin:0 0 4px;"><strong>Yêu cầu đã gửi:</strong></p>${reqs.map(q => `<p class="pms-note" style="margin:4px 0;">• [${escapeHTML(q.kind)}] ${escapeHTML(q.note)} — <em>${escapeHTML(q.status)}</em>${q.response ? ' · Phản hồi: ' + escapeHTML(q.response) : ''}</p>`).join('')}</div>` : ''}
         </article>`;
     }).join('') || '<p class="text-sm text-gray-500">Bạn chưa có đặt phòng nào.</p>';
 };
 
 document.addEventListener('click', e => {
+    if (e.target.closest('#btn-open-service-booking')) {
+        moFormDatBanSpa();
+        return;
+    }
+
     const promoBtn = e.target.closest('[data-select-promo]');
     if (promoBtn) {
         const code = promoBtn.dataset.selectPromo;
@@ -320,7 +451,7 @@ document.addEventListener('click', e => {
     const button = e.target.closest('[data-guest-request]');
     if (!button) return;
     const dialog = document.getElementById('guest-request-dialog');
-    dialog.innerHTML = '<h2>Gửi yêu cầu cho lễ tân</h2><form class="pms-form"><label>Loại yêu cầu<select name="kind"><option>Sửa / hủy đặt phòng</option><option>Đổi phòng</option><option>Dịch vụ</option><option>Trả phòng</option></select></label><label>Nội dung chi tiết<textarea name="note" required maxlength="2000" placeholder="Ví dụ: Xin nhận phòng sớm lúc 12:00 hoặc đổi sang tầng cao..."></textarea></label><p role="alert" class="pms-error" hidden></p><div class="pms-actions"><button type="submit" class="pms-btn primary">Gửi yêu cầu</button><button type="button" class="pms-btn" id="guest-close">Đóng</button></div></form>';
+    dialog.innerHTML = '<h2>Gửi yêu cầu cho lễ tân</h2><p class="pms-note">Các yêu cầu sửa/hủy/đổi phòng/dịch vụ sẽ được chuyển trực tiếp sang bộ phận Tiền sảnh xử lý và phản hồi tại đây.</p><form class="pms-form"><label>Loại yêu cầu<select name="kind"><option>Sửa / hủy đặt phòng</option><option>Đổi phòng</option><option>Dịch vụ</option><option>Trả phòng</option></select></label><label>Nội dung chi tiết<textarea name="note" required maxlength="2000" placeholder="Ví dụ: Xin nhận phòng sớm lúc 12:00 hoặc đổi sang tầng cao..."></textarea></label><p role="alert" class="pms-error" hidden></p><div class="pms-actions"><button type="submit" class="pms-btn primary">Gửi yêu cầu</button><button type="button" class="pms-btn" id="guest-close">Đóng</button></div></form>';
     dialog.querySelector('#guest-close').onclick = () => dialog.close();
     dialog.querySelector('form').onsubmit = async event => {
         event.preventDefault();
@@ -348,6 +479,7 @@ window.addEventListener('DOMContentLoaded', () => {
     renderHeroPromotions();
     capNhatThanhKhuyenMaiDangChon();
     renderRooms();
+    renderGuestServices();
     document.body.insertAdjacentHTML('beforeend', '<dialog id="guest-request-dialog" class="pms-modal"></dialog>');
     ['bk-promo', 'bk-rooms'].forEach(id => document.getElementById(id)?.addEventListener('input', capNhatTomTatDatPhong));
 });
@@ -356,6 +488,7 @@ window.addEventListener('storage', e => {
     if (['PhieuDatPhong', 'SSA_Workflows_v1', 'LoaiPhong', 'Phong'].includes(e.key)) {
         renderHeroPromotions();
         renderRooms();
+        renderGuestServices();
         taiDuLieuProfile();
     }
 });
