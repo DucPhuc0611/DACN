@@ -14,8 +14,8 @@
         'SSA_Reviews_v1'
     ]);
 
-    const rawSetItem = Storage.prototype.setItem.bind(window.localStorage);
-    const rawRemoveItem = Storage.prototype.removeItem.bind(window.localStorage);
+    const rawSetItem = Storage.prototype.setItem;
+    const rawRemoveItem = Storage.prototype.removeItem;
     let currentVersion = 0;
     let isHydrating = false;
     let pendingUpdates = {};
@@ -30,7 +30,7 @@
                 if (!SYNC_KEYS.has(k)) continue;
                 const oldVal = window.localStorage.getItem(k);
                 if (oldVal !== v) {
-                    rawSetItem(k, v);
+                    rawSetItem.call(window.localStorage, k, v);
                     changedKey = k;
                 }
             }
@@ -85,17 +85,17 @@
         }
     }
 
-    // 2. Intercept localStorage mutations for shared database keys
+    // 2. Intercept localStorage mutations for shared database keys (preserve `this` for sessionStorage!)
     Storage.prototype.setItem = function (key, value) {
         const strVal = String(value);
-        rawSetItem(key, strVal);
+        rawSetItem.call(this, key, strVal);
         if (this === window.localStorage) {
             scheduleSave(key, strVal);
         }
     };
 
     Storage.prototype.removeItem = function (key) {
-        rawRemoveItem(key);
+        rawRemoveItem.call(this, key);
         if (this === window.localStorage) {
             scheduleSave(key, null);
         }

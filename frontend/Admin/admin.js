@@ -88,12 +88,14 @@ function luuPhienAdmin(staff) {
     sessionStorage.setItem(ADMIN_SESSION_KEY, JSON.stringify(staff));
     sessionStorage.removeItem(LEGACY_ADMIN_SESSION_KEY);
     localStorage.removeItem(LEGACY_ADMIN_SESSION_KEY);
+    localStorage.removeItem(ADMIN_SESSION_KEY);
 }
 
 function xoaPhienAdmin() {
     sessionStorage.removeItem(ADMIN_SESSION_KEY);
     sessionStorage.removeItem(LEGACY_ADMIN_SESSION_KEY);
     localStorage.removeItem(LEGACY_ADMIN_SESSION_KEY);
+    localStorage.removeItem(ADMIN_SESSION_KEY);
 }
 
 function dongBoDanhSachTheoKhoa(storageKey, defaults, idField) {
@@ -205,10 +207,10 @@ function initAdminDB() {
 function xuLyDangNhapAdmin(e) {
     e.preventDefault();
 
-    const username = document.getElementById('login-user').value.trim();
+    const username = document.getElementById('login-user').value.trim().toLowerCase();
     const password = document.getElementById('login-pass').value;
     const staffList = docDuLieu('NhanVien');
-    const staff = staffList.find(item => item.ChucDanh === username && item.pass === password);
+    const staff = staffList.find(item => String(item.ChucDanh || '').toLowerCase() === username && item.pass === password);
 
     if (!staff) {
         document.getElementById('login-error').classList.remove('hidden');
@@ -219,7 +221,7 @@ function xuLyDangNhapAdmin(e) {
     document.getElementById('login-screen').classList.add('hidden');
     document.getElementById('login-error').classList.add('hidden');
     document.getElementById('login-form').reset();
-    apDungPhanQuyen();
+    apDungPhanQuyen(staff);
 }
 
 function dangXuat() {
@@ -227,12 +229,15 @@ function dangXuat() {
     window.location.reload();
 }
 
-function apDungPhanQuyen() {
-    currentStaff = docPhienAdmin();
-    if (!currentStaff) return;
+function apDungPhanQuyen(fallbackStaff = null) {
+    currentStaff = docPhienAdmin() || fallbackStaff;
+    if (!currentStaff) {
+        document.getElementById('login-screen')?.classList.remove('hidden');
+        return;
+    }
 
-    document.getElementById('staff-name').innerText = currentStaff.HoTen;
-    document.getElementById('staff-role').innerText = currentStaff.PhongBan;
+    document.getElementById('staff-name').innerText = currentStaff.HoTen || currentStaff.ChucDanh || 'Nhân viên';
+    document.getElementById('staff-role').innerText = currentStaff.PhongBan || currentStaff.ChucDanh || '';
 
     document.querySelectorAll('.role-admin, .role-letan, .role-truongca, .role-buongphong, .role-kythuat').forEach(element => {
         if (!element.classList.contains('role-all')) element.classList.add('hidden');
