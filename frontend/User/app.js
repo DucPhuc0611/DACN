@@ -343,7 +343,7 @@ function khoiTaoTimPhong() {
     document.getElementById('stay-search').addEventListener('submit', event => {
         event.preventDefault();
         renderRooms();
-        document.getElementById('room-list-container').scrollIntoView({ behavior: 'smooth', block: 'start' });
+        document.getElementById('room-list-container').scrollIntoView({ behavior: 'auto', block: 'start' });
     });
     document.querySelector('.room-category-tabs').addEventListener('click', event => {
         const button = event.target.closest('[data-room-category]');

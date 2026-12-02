@@ -89,6 +89,8 @@ const SEED_DATA = () => ({
         tasks: [],
         requests: [],
         invoices: [],
+        orders: [],
+        snapshots: [],
         promotions: [
             {
                 id: 'KM-SEED-1',
@@ -133,8 +135,12 @@ const SEED_DATA = () => ({
         supplies: [],
         settings: { tax: 0, credit: 2000 },
         menu: [
+            { id: 'BREAKFAST', name: 'Ăn sáng buffet', price: 15, cost: 5, kind: 'service' },
+            { id: 'PHO', name: 'Phở bò đặc biệt SSA', price: 12, cost: 4, kind: 'service' },
+            { id: 'COFFEE', name: 'Cà phê sữa đá Sài Gòn', price: 5, cost: 1.5, kind: 'service' },
+            { id: 'SPA60', name: 'Spa thư giãn 60 phút', price: 45, cost: 15, kind: 'service' },
             { id: 'WATER', name: 'Nước suối', price: 2, cost: 0.5, kind: 'minibar' },
-            { id: 'BREAKFAST', name: 'Ăn sáng', price: 15, cost: 5, kind: 'service' }
+            { id: 'SODA', name: 'Nước ngọt lon', price: 3, cost: 1, kind: 'minibar' }
         ]
     }
 });
@@ -191,17 +197,18 @@ function syncToSqlServer(data) {
         lines.push(`INSERT INTO PHIEUDATPHONG (MaPDP, MaKH, MaPhong, MaLoaiPhong, NgayNhanDuKien, NgayTraDuKien, SoDem, SoLuongKhach, DonGia, TongTienDuKien, TienCoc, TrangThai, GiayTo, QuyenMoPhong, KhaiBaoTamTru, GhiChu) VALUES (${qS(b.MaPDP)}, ${qS(b.MaKH)}, ${qS(b.MaPhong)}, ${qS(b.MaLoaiPhong)}, ${qS(b.NgayNhanDuKien || todayStr())}, ${qS(b.NgayTraDuKien || todayStr())}, ${Math.max(1, qNum(b.SoDem, 1))}, ${Math.max(1, qNum(b.SoKhach, 1))}, ${qNum(b.DonGia)}, ${qNum(b.TongTienDuKien)}, ${qNum(b.TienCoc)}, ${qN(b.TrangThai || 'Chờ nhận phòng')}, ${qN(b.GiayTo || '')}, ${qN(b.QuyenMoPhong || '')}, ${qN(b.KhaiBaoTamTru ? JSON.stringify(b.KhaiBaoTamTru) : '')}, ${qN(b.GhiChu || '')});`);
     }
     for (const line of (extra.lines || [])) {
+        const cleanLabel = String(line.label || '').slice(0, 100);
         if (line.kind === 'minibar') {
-            lines.push(`INSERT INTO PHIEUTIEUHAO (MaPTH, MaPDP, MaSanPham, SoLuong, DonGia, ThanhTien, ThoiGian) VALUES (${qS(line.id)}, ${qS(line.booking)}, ${qN(line.label)}, ${Math.max(1, qNum(line.quantity, 1))}, ${qNum(line.unitPrice ?? line.amount)}, ${qNum(line.amount)}, ${qS(line.date || todayStr())});`);
+            lines.push(`INSERT INTO PHIEUTIEUHAO (MaPTH, MaPDP, MaSanPham, SoLuong, DonGia, ThanhTien, ThoiGian) VALUES (${qS(line.id)}, ${qS(line.booking)}, ${qN(cleanLabel)}, ${Math.max(1, qNum(line.quantity, 1))}, ${qNum(line.unitPrice ?? line.amount)}, ${qNum(line.amount)}, ${qS(line.date || todayStr())});`);
         } else {
-            lines.push(`INSERT INTO PHIEUDICHVU (MaPDV, MaPDP, ThoiGian, TenDichVu, SoLuong, DonGia, ThanhTien, KhachXacNhan) VALUES (${qS(line.id)}, ${qS(line.booking)}, ${qS(line.date || todayStr())}, ${qN(line.label)}, ${Math.max(1, qNum(line.quantity, 1))}, ${qNum(line.unitPrice ?? line.amount)}, ${qNum(line.amount)}, ${qN(line.confirmedBy || '')});`);
+            lines.push(`INSERT INTO PHIEUDICHVU (MaPDV, MaPDP, ThoiGian, TenDichVu, SoLuong, DonGia, ThanhTien, KhachXacNhan) VALUES (${qS(line.id)}, ${qS(line.booking)}, ${qS(line.date || todayStr())}, ${qN(cleanLabel)}, ${Math.max(1, qNum(line.quantity, 1))}, ${qNum(line.unitPrice ?? line.amount)}, ${qNum(line.amount)}, ${qN(String(line.confirmedBy || '').slice(0, 100))});`);
         }
     }
     for (const i of incidents) {
         lines.push(`INSERT INTO PHIEUBAOTRI (MaPBT, MaPhong, MaThietBi, MaNV, MoTa, ThoiGianBao, ThoiGianHoanTat, TrangThai) VALUES (${qS(i.MaSC)}, ${i.MaPhong ? qS(i.MaPhong) : 'NULL'}, ${qN(i.NhomSuCo || i.KhuVuc || 'Thiết bị')}, ${qS(i.MaNVBao || 'NV01')}, ${qN(i.MoTa)}, ${qS(i.NgayTao || '')}, ${qS(i.NgayCapNhat || '')}, ${qN(i.TrangThai)});`);
     }
     for (const inv of (extra.invoices || [])) {
-        lines.push(`INSERT INTO HOADONTONG (MaHD, MaPDP, TongTienPhong, TongTienDichVu, Thue, TienCocCanTru, SoTienQuyetToan, PhuongThucThanhToan, MaGiaoDich, NgayThanhToan) VALUES (${qS(inv.id)}, ${qS(inv.booking)}, ${qNum(inv.roomTotal)}, ${qNum(inv.service)}, ${qNum(inv.tax)}, ${qNum(inv.deposit)}, ${qNum(inv.due)}, ${qN(inv.payment?.method || 'Tiền mặt')}, ${qN(inv.payment?.ref || '')}, ${qS(inv.issuedAt || inv.date || todayStr())});`);
+        lines.push(`INSERT INTO HOADONTONG (MaHD, MaPDP, TongTienPhong, TongTienDichVu, Thue, TienCocCanTru, SoTienQuyetToan, PhuongThucThanhToan, MaGiaoDich, NgayThanhToan) VALUES (${qS(inv.id)}, ${qS(inv.booking)}, ${qNum(inv.roomTotal)}, ${qNum(inv.service)}, ${qNum(inv.tax)}, ${qNum(inv.deposit)}, ${qNum(inv.due)}, ${qN(String(inv.payment?.method || 'Tiền mặt').slice(0, 50))}, ${qN(String(inv.payment?.ref || '').slice(0, 100))}, ${qS(inv.issuedAt || inv.date || todayStr())});`);
     }
     for (const r of (extra.reports || [])) {
         const roomRev = qNum(r.roomRevenue);

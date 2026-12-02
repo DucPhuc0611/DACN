@@ -4,6 +4,7 @@ const path = require('node:path');
 const db = require('./database/db.cjs');
 
 const feRoot = path.resolve(__dirname, '../frontend');
+const adminHtmlFile = path.join(feRoot, 'Admin', 'admin.html');
 const types = {
     '.html': 'text/html; charset=utf-8',
     '.js': 'text/javascript; charset=utf-8',
@@ -21,6 +22,23 @@ function sendJson(res, status, payload) {
         'Cache-Control': 'no-store'
     });
     res.end(JSON.stringify(payload));
+}
+
+function serveAdminApp(res) {
+    fs.readFile(adminHtmlFile, 'utf8', (error, html) => {
+        if (error) {
+            res.writeHead(500).end('Admin app unavailable');
+            return;
+        }
+        const withBase = html.includes('<base ')
+            ? html
+            : html.replace('<head>', '<head>\n    <base href="/Admin/">');
+        res.writeHead(200, {
+            'Content-Type': 'text/html; charset=utf-8',
+            'Cache-Control': 'no-store'
+        });
+        res.end(withBase);
+    });
 }
 
 function readJsonBody(req) {
@@ -55,6 +73,7 @@ const server = http.createServer(async (req, res) => {
         return;
     }
 
+    // REST API
     if (url === '/api/version' && req.method === 'GET') {
         sendJson(res, 200, { version: db.getVersion() });
         return;
@@ -79,6 +98,26 @@ const server = http.createServer(async (req, res) => {
     }
     if (url === '/api/db/tables' && req.method === 'GET') {
         sendJson(res, 200, db.getRelationalSummary());
+        return;
+    }
+
+    // Subdomain & clean URL routing for Admin PMS
+    // Supports https://admin.ssahotel.id.vn, https://pms.ssahotel.id.vn, https://quanly.ssahotel.id.vn
+    // as well as clean paths https://ssahotel.id.vn/admin and https://ssahotel.id.vn/pms
+    const reqHost = String(req.headers['x-forwarded-host'] || req.headers.host || '').split(',')[0].split(':')[0].trim().toLowerCase();
+    const isAdminSubdomain = /^(admin|pms|quanly)\./.test(reqHost);
+
+    if (isAdminSubdomain && (url === '/' || url === '/index.html' || url === '/admin' || url === '/admin/' || url === '/pms' || url === '/pms/')) {
+        serveAdminApp(res);
+        return;
+    }
+    if (url === '/admin' || url === '/admin/' || url === '/pms' || url === '/pms/') {
+        serveAdminApp(res);
+        return;
+    }
+    if (url === '/Admin' || url === '/Admin/' || url === '/Admin/index.html' || url === '/Admin/admin.html') {
+        res.writeHead(302, { Location: isAdminSubdomain ? '/' : '/admin' });
+        res.end();
         return;
     }
 

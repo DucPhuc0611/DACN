@@ -146,7 +146,7 @@ function timLoaiPhong(maLoaiPhong) {
 }
 
 function coQuyenLeTan() {
-    return currentStaff && ['letan', 'admin'].includes(currentStaff.ChucDanh);
+    return currentStaff && ['letan', 'truongca', 'admin'].includes(currentStaff.ChucDanh);
 }
 
 function coQuyenKyThuat() {
@@ -154,7 +154,7 @@ function coQuyenKyThuat() {
 }
 
 function coQuyenQuanLy() {
-    return currentStaff?.ChucDanh === 'admin';
+    return currentStaff && ['truongca', 'admin'].includes(currentStaff.ChucDanh);
 }
 
 function formatNgayGio(value) {
@@ -234,7 +234,7 @@ function apDungPhanQuyen() {
     document.getElementById('staff-name').innerText = currentStaff.HoTen;
     document.getElementById('staff-role').innerText = currentStaff.PhongBan;
 
-    document.querySelectorAll('.role-admin, .role-letan, .role-buongphong, .role-kythuat').forEach(element => {
+    document.querySelectorAll('.role-admin, .role-letan, .role-truongca, .role-buongphong, .role-kythuat').forEach(element => {
         if (!element.classList.contains('role-all')) element.classList.add('hidden');
     });
     document.querySelectorAll(`.role-${currentStaff.ChucDanh}`).forEach(element => element.classList.remove('hidden'));
@@ -282,9 +282,11 @@ function capNhatHeaderActions(tabName) {
         return;
     }
 
+    const stats = layThongKe();
     headerActions.innerHTML = `
-        <span class="px-2 py-1 bg-gray-100 text-gray-600 rounded border border-gray-200">Dữ liệu chung User/Admin</span>
-        <button onclick="lamMoiTabHienTai()" class="px-3 py-1 bg-dark text-white rounded hover:bg-gold transition">Làm mới</button>
+        <div class="px-3 py-1 border border-[#dedbd1] text-xs text-[#5c655f]">Sẵn sàng: <strong id="stat-ready-mini" class="text-[#1d6342] ml-1">${stats.readyRooms}</strong></div>
+        <div class="px-3 py-1 border border-[#dedbd1] text-xs text-[#5c655f]">Đang dùng: <strong id="stat-using-mini" class="text-[#1f332b] ml-1">${stats.usingRooms}</strong></div>
+        <button onclick="lamMoiTabHienTai()" class="px-3 py-2 bg-[#1f332b] text-white text-xs hover:bg-[#8b6d43]">Làm mới</button>
     `;
 }
 
@@ -321,6 +323,11 @@ function layThongKe() {
 
 function veDashboard() {
     const stats = layThongKe();
+    const wf = docDuLieu('SSA_Workflows_v1', null) || {};
+    const businessDate = wf.businessDate || new Date().toISOString().slice(0, 10);
+    const reports = Array.isArray(wf.reports) ? wf.reports : [];
+    const latestReport = reports.length ? reports[reports.length - 1] : null;
+    const liveOcc = stats.totalRooms ? Math.round((stats.usingRooms / stats.totalRooms) * 100) : 0;
 
     document.getElementById('stat-total-rooms').innerText = stats.totalRooms;
     document.getElementById('stat-ready-rooms').innerText = stats.readyRooms;
@@ -328,6 +335,21 @@ function veDashboard() {
     document.getElementById('stat-expected-revenue').innerText = formatTien(stats.expectedRevenue);
     document.getElementById('stat-customers').innerText = stats.customers;
     document.getElementById('stat-open-incidents').innerText = stats.openIncidents;
+
+    const dateEl = document.getElementById('dashboard-business-date');
+    if (dateEl) dateEl.innerText = businessDate.split('-').reverse().join('/');
+    const occEl = document.getElementById('stat-occupancy-note');
+    if (occEl) occEl.innerText = `Công suất hiện tại: ${liveOcc}% (${stats.usingRooms}/${stats.totalRooms})`;
+    const kpiEl = document.getElementById('stat-adr-revpar');
+    if (kpiEl) {
+        if (latestReport) {
+            const adrTxt = latestReport.adr != null ? formatTien(latestReport.adr) : 'N/A';
+            const revparTxt = latestReport.revpar != null ? formatTien(latestReport.revpar) : 'N/A';
+            kpiEl.innerText = `Kỳ ${latestReport.date}: ADR ${adrTxt} · RevPAR ${revparTxt}`;
+        } else {
+            kpiEl.innerText = 'Chưa có kỳ Night Audit';
+        }
+    }
 
     veDashboardBookings();
     veDashboardIncidents();
@@ -438,13 +460,13 @@ function taoNutDatPhong(booking) {
     if (booking.TrangThai === BOOKING_PENDING) {
         return `
         <div class="flex flex-col gap-2">
-            <button onclick="checkIn('${booking.MaPDP}', '${booking.MaPhong}')" class="bg-blue-600 text-white px-3 py-1 rounded text-xs shadow hover:bg-blue-700">Tiếp nhận Check-in</button>
-            <button onclick="huyDatPhong('${booking.MaPDP}')" class="bg-red-50 text-red-600 px-3 py-1 rounded text-xs border border-red-200 hover:bg-red-100">Hủy booking</button>
+            <button onclick="checkIn('${booking.MaPDP}', '${booking.MaPhong}')" class="bg-[#1f332b] text-white px-3 py-1.5 text-xs hover:bg-[#8b6d43]">Tiếp nhận Check-in</button>
+            <button onclick="huyDatPhong('${booking.MaPDP}')" class="bg-[#fdf2f1] text-[#9c2b23] px-3 py-1.5 text-xs border border-[#e4c1be] hover:bg-[#f9e3e1]">Hủy đặt phòng</button>
         </div>`;
     }
 
     if (booking.TrangThai === BOOKING_CHECKED_IN) {
-        return `<button onclick="checkOut('${booking.MaPhong}')" class="bg-red-600 text-white px-3 py-1 rounded text-xs shadow hover:bg-red-700">Check-out</button>`;
+        return `<button onclick="checkOut('${booking.MaPhong}')" class="bg-[#9c2b23] text-white px-3 py-1.5 text-xs hover:bg-[#7d211b]">Tất toán / Trả phòng</button>`;
     }
 
     return '<span class="text-gray-400 italic text-xs">Đã xử lý</span>';
@@ -662,7 +684,7 @@ function veBangSuCoKyThuat() {
 function taoNutSuCoKyThuat(incident) {
     if (incident.TrangThai === INCIDENT_REPORTED) {
         if (coQuyenKyThuat()) {
-            return `<button onclick="baoQuanLySuCo('${incident.MaSC}')" class="bg-blue-600 text-white px-3 py-1 rounded text-xs shadow hover:bg-blue-700">Kỹ thuật báo quản lý</button>`;
+            return `<button onclick="baoQuanLySuCo('${incident.MaSC}')" class="bg-[#1f332b] text-white px-3 py-1.5 text-xs hover:bg-[#8b6d43]">Kỹ thuật báo quản lý</button>`;
         }
 
         return '<span class="text-gray-400 italic text-xs">Chờ kỹ thuật báo quản lý</span>';
@@ -670,7 +692,7 @@ function taoNutSuCoKyThuat(incident) {
 
     if (incident.TrangThai === INCIDENT_MANAGER_REPORTED) {
         if (coQuyenQuanLy()) {
-            return `<button onclick="duyetSuaChuaSuCo('${incident.MaSC}')" class="bg-indigo-600 text-white px-3 py-1 rounded text-xs shadow hover:bg-indigo-700">Quản lý duyệt sửa</button>`;
+            return `<button onclick="duyetSuaChuaSuCo('${incident.MaSC}')" class="bg-[#1f332b] text-white px-3 py-1.5 text-xs hover:bg-[#8b6d43]">Quản lý duyệt sửa</button>`;
         }
 
         return '<span class="text-gray-400 italic text-xs">Chờ quản lý duyệt sửa</span>';
@@ -678,7 +700,7 @@ function taoNutSuCoKyThuat(incident) {
 
     if (incident.TrangThai === INCIDENT_APPROVED) {
         if (coQuyenKyThuat()) {
-            return `<button onclick="batDauSuaChuaSuCo('${incident.MaSC}')" class="bg-orange-600 text-white px-3 py-1 rounded text-xs shadow hover:bg-orange-700">Bắt đầu sửa chữa</button>`;
+            return `<button onclick="batDauSuaChuaSuCo('${incident.MaSC}')" class="bg-[#8b6d43] text-white px-3 py-1.5 text-xs hover:bg-[#1f332b]">Bắt đầu sửa chữa</button>`;
         }
 
         return '<span class="text-gray-400 italic text-xs">Đã duyệt, chờ kỹ thuật sửa</span>';
@@ -686,7 +708,7 @@ function taoNutSuCoKyThuat(incident) {
 
     if (incident.TrangThai === INCIDENT_REPAIRING) {
         if (coQuyenKyThuat()) {
-            return `<button onclick="baoDaSuaXongSuCo('${incident.MaSC}')" class="bg-purple-600 text-white px-3 py-1 rounded text-xs shadow hover:bg-purple-700">Báo đã sửa xong</button>`;
+            return `<button onclick="baoDaSuaXongSuCo('${incident.MaSC}')" class="bg-[#1f332b] text-white px-3 py-1.5 text-xs hover:bg-[#8b6d43]">Báo đã sửa xong</button>`;
         }
 
         return '<span class="text-gray-400 italic text-xs">Kỹ thuật đang sửa</span>';
@@ -694,10 +716,13 @@ function taoNutSuCoKyThuat(incident) {
 
     if (incident.TrangThai === INCIDENT_FIXED) {
         if (coQuyenQuanLy()) {
-            return `<button onclick="xacNhanHoanTatSuCo('${incident.MaSC}')" class="bg-green-600 text-white px-3 py-1 rounded text-xs shadow hover:bg-green-700">Quản lý xác nhận</button>`;
+            return `<div class="flex flex-col gap-1.5">
+                <button onclick="xacNhanHoanTatSuCo('${incident.MaSC}')" class="bg-[#1d6342] text-white px-3 py-1.5 text-xs hover:bg-[#164b32]">Xác nhận hoàn tất</button>
+                <button onclick="tuChoiSuaChuaSuCo('${incident.MaSC}')" class="bg-[#fdf2f1] text-[#9c2b23] border border-[#e4c1be] px-3 py-1.5 text-xs hover:bg-[#f9e3e1]">Từ chối — Yêu cầu sửa lại</button>
+            </div>`;
         }
 
-        return '<span class="text-gray-400 italic text-xs">Chờ quản lý xác nhận</span>';
+        return '<span class="text-gray-400 italic text-xs">Chờ quản lý nghiệm thu</span>';
     }
 
     return '<span class="text-gray-400 italic text-xs">Hoàn tất</span>';
@@ -769,6 +794,12 @@ function xacNhanHoanTatSuCo(maSC) {
         TenNVQuanLyXacNhan: currentStaff?.HoTen || '',
         NgayXacNhan: new Date().toISOString()
     });
+}
+
+function tuChoiSuaChuaSuCo(maSC) {
+    const note = prompt('Nhập lý do từ chối nghiệm thu và yêu cầu kỹ thuật sửa lại:', '');
+    if (note === null || !note.trim()) return;
+    capNhatSuCoKyThuat(maSC, INCIDENT_REPAIRING, note.trim());
 }
 
 // ============================================================

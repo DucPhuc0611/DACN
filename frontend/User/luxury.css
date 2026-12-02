@@ -13,8 +13,8 @@
     --success-bg: #edf6f1;
 }
 
-/* Global flat styling: strictly zero drop shadows anywhere on the guest portal */
-html { scroll-behavior: smooth; }
+/* Global flat styling: zero drop shadows, zero unnecessary animations or transitions */
+html { scroll-behavior: auto; }
 body {
     color: var(--ink);
     background: #ffffff;
@@ -22,7 +22,12 @@ body {
     font-size: 15px;
     line-height: 1.6;
 }
-*, *::before, *::after { box-shadow: none !important; text-shadow: none !important; }
+*, *::before, *::after {
+    box-shadow: none !important;
+    text-shadow: none !important;
+    transition: none !important;
+    animation: none !important;
+}
 button, a { -webkit-tap-highlight-color: transparent; }
 button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible {
     outline: 2px solid var(--accent);
@@ -52,7 +57,6 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
     color: var(--forest);
     font-size: 13px;
     font-weight: 600;
-    transition: color .18s, border-color .18s;
 }
 .text-link:hover { color: var(--accent); }
 
@@ -112,7 +116,6 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
     font-weight: 500;
     padding: 6px 0;
     border-bottom: 2px solid transparent;
-    transition: color .18s, border-color .18s;
 }
 .primary-links a:hover, .primary-links a[aria-current] {
     color: var(--forest);
@@ -125,7 +128,6 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
     color: var(--ink);
     font-size: 13px;
     font-weight: 500;
-    transition: border-color .18s, color .18s;
 }
 .account-register:hover { border-color: var(--forest); color: var(--forest); }
 .account-login {
@@ -135,7 +137,6 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
     color: #fff;
     font-size: 13px;
     font-weight: 600;
-    transition: background .18s, border-color .18s;
 }
 .account-login:hover { background: var(--accent); border-color: var(--accent); }
 .account-profile {
@@ -223,7 +224,6 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
     color: var(--forest);
     font-size: 14px;
     font-weight: 600;
-    transition: background .18s, color .18s;
 }
 .hero-btn-primary:hover { background: var(--cream); }
 .hero-btn-secondary {
@@ -235,7 +235,6 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
     color: #ffffff;
     font-size: 14px;
     font-weight: 500;
-    transition: background .18s, color .18s;
 }
 .hero-btn-secondary:hover { background: rgba(255, 255, 255, 0.14); }
 
@@ -291,7 +290,6 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
     background: #ffffff;
     border: 1px solid var(--line);
     padding: 12px 14px;
-    transition: border-color .18s;
 }
 .promo-item:hover { border-color: var(--accent); }
 .promo-item.is-selected { border-color: var(--forest); background: var(--cream); }
@@ -344,7 +342,6 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
     font-weight: 600;
     white-space: nowrap;
     cursor: pointer;
-    transition: background .18s, border-color .18s;
 }
 .promo-apply-btn:hover { background: var(--accent); border-color: var(--accent); }
 .promo-empty {
@@ -457,7 +454,6 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
     font-weight: 600;
     white-space: nowrap;
     cursor: pointer;
-    transition: background .18s;
 }
 .stay-search-submit:hover { background: var(--accent); }
 
@@ -524,7 +520,6 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
     grid-template-columns: minmax(260px, 34%) minmax(280px, 1fr) minmax(225px, 24%);
     border: 1px solid var(--line);
     background: #ffffff;
-    transition: border-color .18s;
 }
 .booking-room-card:hover { border-color: var(--line-strong); }
 .booking-room-photo { position: relative; min-height: 270px; background: var(--cream); overflow: hidden; }
@@ -640,7 +635,6 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
     font-weight: 600;
     text-align: center;
     cursor: pointer;
-    transition: background .18s, border-color .18s;
 }
 .booking-room-rate button:hover:not(:disabled) { background: var(--accent); border-color: var(--accent); }
 .booking-room-rate button:disabled {
@@ -666,7 +660,6 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
     font-size: 13.5px;
     font-weight: 600;
     cursor: pointer;
-    transition: background .18s, border-color .18s;
 }
 .service-book-btn:hover { background: var(--accent); border-color: var(--accent); }
 .guest-menu-grid {
@@ -933,7 +926,6 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
     font-size: 14px;
     font-weight: 600;
     cursor: pointer;
-    transition: background .18s, border-color .18s;
 }
 .btn-solid-full:hover:not(:disabled) { background: var(--accent); border-color: var(--accent); }
 .btn-solid-full:disabled { background: #dcdad2; border-color: #cbc8be; color: #787d76; cursor: not-allowed; }
@@ -1131,8 +1123,4 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
     .promo-item { grid-template-columns: auto 1fr; }
     .promo-apply-btn { grid-column: 1 / -1; width: 100%; }
     .footer-inner { grid-template-columns: 1fr; gap: 28px; }
-}
-@media (prefers-reduced-motion: reduce) {
-    html { scroll-behavior: auto; }
-    *, *::before, *::after { transition-duration: .01ms !important; }
 }

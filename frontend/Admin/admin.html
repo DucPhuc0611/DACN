@@ -4,189 +4,196 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Hệ Thống Quản Trị | SSA Hotel PMS</title>
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;600;700&family=Playfair+Display:wght@500;600;700&display=swap" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&family=Playfair+Display:wght@500;600;700&display=swap" rel="stylesheet">
     <script src="https://cdn.tailwindcss.com"></script>
     <script>
         tailwind.config = {
             theme: {
                 extend: {
-                    fontFamily: { sans: ['Inter', 'sans-serif'], serif: ['Playfair Display', 'serif'] },
+                    fontFamily: {
+                        sans: ['"Be Vietnam Pro"', 'system-ui', 'sans-serif'],
+                        serif: ['"Playfair Display"', 'Georgia', 'serif']
+                    },
                     colors: {
                         brand: {
-                            50: '#f9fafb',
-                            100: '#f3f6f9',
-                            300: '#a8b3c6',
-                            500: '#0b1226',
-                            700: '#071026'
+                            50: '#f7f6f1',
+                            100: '#efede4',
+                            300: '#b7b2a3',
+                            500: '#1f332b',
+                            700: '#162620'
                         },
-                        gold: '#C5A059',
-                        dark: '#0b1226',
-                        panel: '#0f1724'
+                        gold: '#8b6d43',
+                        dark: '#1f332b',
+                        panel: '#1f332b'
                     }
                 }
             }
         }
     </script>
     <style>
-        /* Small premium design tweaks */
         :root { color-scheme: light; }
-        body { -webkit-font-smoothing:antialiased; -moz-osx-font-smoothing:grayscale; }
-        aside { background: linear-gradient(180deg,#0f1724 0%, #0b1226 100%); }
-        .brand { font-family: 'Playfair Display', serif; color: #C5A059; letter-spacing: 0.12em; }
-        .card { box-shadow: 0 6px 18px rgba(11,17,38,0.08); border-radius: 12px; }
-        table thead th { background: #f8fafc; }
-        .btn-primary { background: linear-gradient(90deg,#0b1226,#071026); color: white; }
-        .sidebar-btn { transition: background .18s ease, transform .08s ease; }
-        .sidebar-btn:hover { transform: translateX(4px); }
-        @media (max-width: 900px) { aside { width: 56px; } main { margin-left:56px; } }
+        body { -webkit-font-smoothing: antialiased; -moz-osx-font-smoothing: grayscale; }
+        .brand { font-family: 'Playfair Display', Georgia, serif; color: #8b6d43; letter-spacing: 0.08em; }
+        table thead th { background: #f4f3ec; }
+        @media (max-width: 900px) { aside { width: 185px; } main { margin-left: 0; } }
     </style>
 </head>
-<body class="bg-gray-100 flex h-screen overflow-hidden font-sans text-gray-800">
+<body class="bg-[#f7f6f1] flex h-screen overflow-hidden font-sans text-[#222c28]">
 
-    <div id="login-screen" class="fixed inset-0 bg-dark flex justify-center items-center z-50">
-        <div class="bg-white p-10 rounded-xl shadow-2xl w-full max-w-md text-center">
-            <h1 class="text-3xl font-serif text-dark mb-2 text-gold">SSA HOTEL</h1>
-            <p class="text-xs uppercase tracking-widest text-gray-400 mb-6 border-b pb-4">Không gian quản trị · PMS</p>
-            
-            <p class="text-sm text-gray-500 mb-6">Đăng nhập bằng tài khoản nhân viên được cấp.</p>
+    <div id="login-screen" class="fixed inset-0 bg-[#1f332b] flex justify-center items-center z-50 p-4">
+        <div class="bg-white p-10 border border-[#d6d2c6] w-full max-w-md text-center">
+            <h1 class="text-3xl font-serif text-[#1f332b] mb-2">SSA HOTEL</h1>
+            <p class="text-xs uppercase tracking-widest text-[#8b6d43] mb-6 border-b border-[#e2dfd5] pb-4">Hệ thống quản lý khách sạn · PMS</p>
+            <p class="text-sm text-[#5c655f] mb-6">Đăng nhập bằng tài khoản nhân viên bộ phận.</p>
 
             <form id="login-form" class="space-y-4">
-                <input type="text" id="login-user" required class="w-full border p-3 rounded outline-none focus:border-gold" placeholder="Tên đăng nhập">
-                <input type="password" id="login-pass" required class="w-full border p-3 rounded outline-none focus:border-gold" placeholder="Mật khẩu">
-                <p id="login-error" class="text-red-500 text-xs font-bold hidden">Sai thông tin đăng nhập!</p>
-                <button type="submit" class="w-full bg-dark text-white font-bold py-3 uppercase tracking-widest text-xs hover:bg-gold transition shadow-lg">Truy Cập Hệ Thống</button>
+                <input type="text" id="login-user" required class="w-full border border-[#d4d0c5] p-3 outline-none focus:border-[#8b6d43]" placeholder="Tên đăng nhập (vd: letan, truongca, admin)">
+                <input type="password" id="login-pass" required class="w-full border border-[#d4d0c5] p-3 outline-none focus:border-[#8b6d43]" placeholder="Mật khẩu">
+                <p id="login-error" class="text-red-600 text-xs font-semibold hidden">Sai tên đăng nhập hoặc mật khẩu. Vui lòng kiểm tra lại.</p>
+                <button type="submit" class="w-full bg-[#1f332b] text-white font-semibold py-3 uppercase tracking-wider text-xs hover:bg-[#8b6d43]">Đăng nhập hệ thống</button>
             </form>
         </div>
     </div>
 
-    <aside class="pms-sidebar w-64 bg-panel text-gray-300 flex flex-col z-20">
+    <aside class="pms-sidebar w-64 bg-[#1f332b] text-gray-200 flex flex-col z-20">
         <div class="sidebar-identity">
             <span class="sidebar-monogram" aria-hidden="true">S</span>
-            <div><h2>SSA Hotel</h2><p>Security &amp; Supervision</p></div>
+            <div>
+                <h2>SSA Hotel</h2>
+                <p>Quản lý vận hành</p>
+            </div>
         </div>
-        
-        <nav aria-label="Điều hướng quản trị" class="flex-1 p-4 space-y-2 overflow-y-auto text-sm font-medium" id="sidebar-menu">
+
+        <nav aria-label="Điều hướng quản trị" class="flex-1 p-4 space-y-1 overflow-y-auto text-sm font-medium" id="sidebar-menu">
             <p class="sidebar-section">Vận hành</p>
-            <button onclick="chuyenTab('dashboard')" class="role-all w-full text-left p-3 hover:bg-opacity-95 rounded transition sidebar-btn text-white" id="btn-dashboard">Tổng quan</button>
-            <button onclick="chuyenTab('rooms')" class="role-all w-full text-left p-3 hover:bg-opacity-95 rounded transition sidebar-btn text-white" id="btn-rooms">Sơ Đồ Phòng</button>
-            <button onclick="chuyenTab('bookings')" class="role-letan role-admin w-full text-left p-3 hover:bg-opacity-95 rounded transition sidebar-btn hidden text-white" id="btn-bookings">Quản Lý Lưu Trú</button>
-            <button onclick="chuyenTab('technical')" class="role-letan role-kythuat role-admin w-full text-left p-3 hover:bg-opacity-95 rounded transition sidebar-btn hidden text-white" id="btn-technical">Kỹ Thuật</button>
-            <button onclick="chuyenTab('customers')" class="role-letan role-admin w-full text-left p-3 hover:bg-opacity-95 rounded transition sidebar-btn hidden text-white" id="btn-customers">Khách Hàng</button>
+            <button onclick="chuyenTab('dashboard')" class="role-all w-full text-left p-3 sidebar-btn text-white" id="btn-dashboard">Tổng quan</button>
+            <button onclick="chuyenTab('rooms')" class="role-all w-full text-left p-3 sidebar-btn text-white" id="btn-rooms">Sơ đồ phòng</button>
+            <button onclick="chuyenTab('bookings')" class="role-letan role-truongca role-admin w-full text-left p-3 sidebar-btn hidden text-white" id="btn-bookings">Hồ sơ lưu trú</button>
+            <button onclick="chuyenTab('technical')" class="role-letan role-kythuat role-truongca role-admin w-full text-left p-3 sidebar-btn hidden text-white" id="btn-technical">Kỹ thuật &amp; bảo trì</button>
+            <button onclick="chuyenTab('customers')" class="role-letan role-truongca role-admin w-full text-left p-3 sidebar-btn hidden text-white" id="btn-customers">Khách hàng</button>
         </nav>
 
-        <div class="p-4 bg-gray-900 border-t border-gray-700">
-            <p class="text-xs text-gray-500 uppercase">Trực ca</p>
-            <p id="staff-name" class="font-bold text-white mt-1 truncate">---</p>
-            <p id="staff-role" class="text-[10px] text-gold mt-1 uppercase font-bold tracking-wider">---</p>
-            <button onclick="dangXuat()" class="mt-3 w-full bg-red-500/20 text-red-400 text-xs py-2 rounded hover:bg-red-500 hover:text-white transition">Đăng Xuất</button>
+        <div class="p-4 bg-[#182922] border-t border-white/10">
+            <p class="text-[10px] text-gray-400 uppercase tracking-wider">Nhân sự trực ca</p>
+            <p id="staff-name" class="font-semibold text-white mt-1 truncate">---</p>
+            <p id="staff-role" class="text-[10px] text-[#d4bc8e] mt-1 uppercase font-semibold tracking-wider">---</p>
+            <button onclick="dangXuat()" class="mt-3 w-full border border-white/25 text-gray-200 text-xs py-2 hover:bg-white/10">Đăng xuất</button>
         </div>
     </aside>
 
-
-    <main class="flex-1 flex flex-col overflow-hidden bg-gray-50 relative">
-        <header class="bg-white shadow-sm px-8 py-4 flex justify-between items-center z-10">
-            <div class="flex items-center gap-4">
-                <span class="shell-breadcrumb">Quản lý khách sạn <span aria-hidden="true">/</span></span>
-                <h2 id="page-title" class="text-lg font-medium text-gray-700">Tổng quan</h2>
+    <main class="flex-1 flex flex-col overflow-hidden bg-[#f7f6f1] relative">
+        <header class="bg-white border-b border-[#dedbd1] px-8 py-4 flex justify-between items-center z-10">
+            <div class="flex items-center gap-3">
+                <span class="shell-breadcrumb">SSA Hotel PMS <span aria-hidden="true">/</span></span>
+                <h2 id="page-title" class="text-lg font-medium text-[#1f332b]">Tổng quan</h2>
             </div>
             <div id="header-actions" class="flex gap-3 items-center">
-                <div class="px-3 py-1 rounded border border-gray-200 text-sm text-gray-600">Sẵn sàng: <strong id="stat-ready-mini" class="text-green-600 ml-1">0</strong></div>
-                <div class="px-3 py-1 rounded border border-gray-200 text-sm text-gray-600">Đang dùng: <strong id="stat-using-mini" class="text-red-600 ml-1">0</strong></div>
-                <button onclick="lamMoiTabHienTai()" class="ml-3 px-3 py-2 bg-dark text-white rounded text-sm hover:bg-gold transition">Làm mới</button>
+                <div class="px-3 py-1 border border-[#dedbd1] text-sm text-[#5c655f]">Sẵn sàng: <strong id="stat-ready-mini" class="text-[#1d6342] ml-1">0</strong></div>
+                <div class="px-3 py-1 border border-[#dedbd1] text-sm text-[#5c655f]">Đang dùng: <strong id="stat-using-mini" class="text-[#1f332b] ml-1">0</strong></div>
+                <button onclick="lamMoiTabHienTai()" class="px-3 py-2 bg-[#1f332b] text-white text-sm hover:bg-[#8b6d43]">Làm mới</button>
             </div>
         </header>
 
         <div class="p-8 flex-1 overflow-y-auto">
             <div id="tab-dashboard" class="space-y-6">
                 <div class="dashboard-intro">
-                    <div><p class="dashboard-eyebrow">SSA HOTEL · VẬN HÀNH</p><h1>Tổng quan khách sạn</h1><p>Theo dõi phòng, lưu trú và công việc trong một không gian thống nhất.</p></div>
-                    <span class="dashboard-decoration" aria-hidden="true">S</span>
+                    <div>
+                        <p class="dashboard-eyebrow">SSA HOTEL · QUẬN 1 · SÀI GÒN</p>
+                        <h1>Tổng quan vận hành</h1>
+                        <p>Theo dõi tình trạng phòng, lưu trú, chỉ số công suất và sự cố kỹ thuật trong ngày kinh doanh.</p>
+                    </div>
+                    <div class="dashboard-date-box">
+                        <span>Ngày kinh doanh</span>
+                        <strong id="dashboard-business-date">---</strong>
+                    </div>
                 </div>
+
                 <div class="grid grid-cols-1 md:grid-cols-3 xl:grid-cols-6 gap-4">
-                    <div class="bg-white border border-gray-200 shadow-sm rounded p-4">
-                        <p class="text-xs uppercase tracking-widest text-gray-400 font-bold">Tổng phòng</p>
-                        <p id="stat-total-rooms" class="text-3xl font-black text-dark mt-2">0</p>
+                    <div class="bg-white border border-[#dedbd1] p-4">
+                        <p class="text-[11px] uppercase tracking-wider text-[#6d776e] font-semibold">Tổng phòng</p>
+                        <p id="stat-total-rooms" class="text-3xl font-serif text-[#1f332b] mt-2">0</p>
+                        <p id="stat-occupancy-note" class="text-xs text-[#6d776e] mt-1">Công suất: 0%</p>
                     </div>
-                    <div class="bg-white border border-green-200 shadow-sm rounded p-4">
-                        <p class="text-xs uppercase tracking-widest text-green-600 font-bold">Sẵn sàng</p>
-                        <p id="stat-ready-rooms" class="text-3xl font-black text-green-700 mt-2">0</p>
+                    <div class="bg-white border border-[#dedbd1] p-4">
+                        <p class="text-[11px] uppercase tracking-wider text-[#1d6342] font-semibold">Sẵn sàng đón khách</p>
+                        <p id="stat-ready-rooms" class="text-3xl font-serif text-[#1d6342] mt-2">0</p>
                     </div>
-                    <div class="bg-white border border-blue-200 shadow-sm rounded p-4">
-                        <p class="text-xs uppercase tracking-widest text-blue-600 font-bold">Lưu trú chờ xử lý</p>
-                        <p id="stat-pending-bookings" class="text-3xl font-black text-blue-700 mt-2">0</p>
+                    <div class="bg-white border border-[#dedbd1] p-4">
+                        <p class="text-[11px] uppercase tracking-wider text-[#526d87] font-semibold">Lưu trú hoạt động</p>
+                        <p id="stat-pending-bookings" class="text-3xl font-serif text-[#1f332b] mt-2">0</p>
                     </div>
-                    <div class="bg-white border border-gold/40 shadow-sm rounded p-4">
-                        <p class="text-xs uppercase tracking-widest text-gold font-bold">Doanh thu dự kiến</p>
-                        <p id="stat-expected-revenue" class="text-3xl font-black text-dark mt-2">$0</p>
+                    <div class="bg-white border border-[#dedbd1] p-4">
+                        <p class="text-[11px] uppercase tracking-wider text-[#8b6d43] font-semibold">Doanh thu dự kiến</p>
+                        <p id="stat-expected-revenue" class="text-3xl font-serif text-[#1f332b] mt-2">$0</p>
                     </div>
-                    <div class="bg-white border border-gray-200 shadow-sm rounded p-4">
-                        <p class="text-xs uppercase tracking-widest text-gray-400 font-bold">Khách hàng</p>
-                        <p id="stat-customers" class="text-3xl font-black text-dark mt-2">0</p>
+                    <div class="bg-white border border-[#dedbd1] p-4">
+                        <p class="text-[11px] uppercase tracking-wider text-[#6d776e] font-semibold">Khách hàng / KPI</p>
+                        <p id="stat-customers" class="text-3xl font-serif text-[#1f332b] mt-2">0</p>
+                        <p id="stat-adr-revpar" class="text-[11px] text-[#6d776e] mt-1">ADR: N/A · RevPAR: N/A</p>
                     </div>
-                    <div class="bg-white border border-red-200 shadow-sm rounded p-4">
-                        <p class="text-xs uppercase tracking-widest text-red-600 font-bold">Sự cố kỹ thuật</p>
-                        <p id="stat-open-incidents" class="text-3xl font-black text-red-700 mt-2">0</p>
+                    <div class="bg-white border border-[#dedbd1] p-4">
+                        <p class="text-[11px] uppercase tracking-wider text-[#9c2b23] font-semibold">Sự cố đang mở</p>
+                        <p id="stat-open-incidents" class="text-3xl font-serif text-[#9c2b23] mt-2">0</p>
                     </div>
                 </div>
 
                 <div class="grid grid-cols-1 xl:grid-cols-2 gap-6">
-                    <section class="bg-white shadow rounded p-6">
-                        <div class="flex justify-between items-center border-b pb-3 mb-4">
-                            <h3 class="text-lg font-bold text-dark">Đặt phòng mới nhất</h3>
-                            <button onclick="chuyenTab('bookings')" class="role-letan role-admin text-xs font-bold text-blue-600 hover:text-blue-800 hidden">Xem tất cả</button>
+                    <section class="bg-white border border-[#dedbd1] p-6">
+                        <div class="flex justify-between items-center border-b border-[#e6e3da] pb-3 mb-4">
+                            <h3 class="text-lg font-serif text-[#1f332b]">Đặt phòng mới nhất</h3>
+                            <button onclick="chuyenTab('bookings')" class="role-letan role-truongca role-admin text-xs font-semibold text-[#8b6d43] hover:text-[#1f332b] hidden">Xem tất cả</button>
                         </div>
                         <div id="dashboard-recent-bookings" class="space-y-3 text-sm"></div>
                     </section>
-                    <section class="bg-white shadow rounded p-6">
-                        <div class="flex justify-between items-center border-b pb-3 mb-4">
-                            <h3 class="text-lg font-bold text-dark">Sự cố kỹ thuật</h3>
-                            <button onclick="chuyenTab('technical')" class="role-letan role-kythuat role-admin text-xs font-bold text-blue-600 hover:text-blue-800 hidden">Xem kỹ thuật</button>
+                    <section class="bg-white border border-[#dedbd1] p-6">
+                        <div class="flex justify-between items-center border-b border-[#e6e3da] pb-3 mb-4">
+                            <h3 class="text-lg font-serif text-[#1f332b]">Sự cố kỹ thuật gần đây</h3>
+                            <button onclick="chuyenTab('technical')" class="role-letan role-kythuat role-truongca role-admin text-xs font-semibold text-[#8b6d43] hover:text-[#1f332b] hidden">Xem kỹ thuật</button>
                         </div>
                         <div id="dashboard-recent-incidents" class="space-y-3 text-sm"></div>
                     </section>
                 </div>
             </div>
 
-            <div id="tab-rooms" class="hidden">
+            <div id="tab-rooms" class="hidden"></div>
 
-            </div>
-
-            <div id="tab-bookings" class="hidden bg-white shadow rounded p-6">
-                <h3 class="text-lg font-bold mb-4 text-dark border-b pb-2">Danh sách khách hàng đặt từ Website</h3>
+            <div id="tab-bookings" class="hidden bg-white border border-[#dedbd1] p-6">
+                <div class="flex flex-wrap justify-between items-center gap-3 border-b border-[#e6e3da] pb-3 mb-4">
+                    <h3 class="text-lg font-serif text-[#1f332b]">Danh sách phiếu đặt phòng và lưu trú</h3>
+                    <button type="button" onclick="pmsAction('reserve','')" class="role-letan role-truongca role-admin pms-btn primary hidden">Lập phiếu đặt phòng</button>
+                </div>
                 <div class="overflow-x-auto">
                     <table class="w-full text-left text-sm min-w-[980px]">
-                        <thead class="bg-gray-50 text-gray-600 uppercase text-xs">
+                        <thead class="bg-[#f4f3ec] text-[#5c655f] uppercase text-xs">
                             <tr>
                                 <th class="p-3">Mã PDP</th>
-                                <th class="p-3">Khách Hàng</th>
-                                <th class="p-3">Phòng Đặt</th>
-                                <th class="p-3">Lịch Trình</th>
+                                <th class="p-3">Khách hàng</th>
+                                <th class="p-3">Phòng đặt</th>
+                                <th class="p-3">Lịch trình</th>
                                 <th class="p-3">Ghi chú</th>
-                                <th class="p-3">Tổng Tiền</th>
-                                <th class="p-3">Trạng Thái</th>
-                                <th class="p-3">Nghiệp Vụ</th>
+                                <th class="p-3">Tổng tiền</th>
+                                <th class="p-3">Trạng thái</th>
+                                <th class="p-3">Nghiệp vụ</th>
                             </tr>
                         </thead>
-                        <tbody id="table-bookings">
-                            <!-- JS sẽ vẽ danh sách đặt phòng vào đây -->
-                        </tbody>
+                        <tbody id="table-bookings"></tbody>
                     </table>
                 </div>
             </div>
 
             <div id="tab-technical" class="hidden space-y-6">
-                <section class="role-letan role-admin hidden bg-white shadow rounded p-6">
-                    <h3 class="text-lg font-bold mb-4 text-dark border-b pb-2">Lễ tân báo cáo sự cố cho kỹ thuật</h3>
+                <section class="role-letan role-truongca role-admin hidden bg-white border border-[#dedbd1] p-6">
+                    <h3 class="text-lg font-serif mb-4 text-[#1f332b] border-b border-[#e6e3da] pb-2">Ghi nhận sự cố kỹ thuật mới</h3>
                     <form id="incident-form" class="grid grid-cols-1 md:grid-cols-4 gap-4 text-sm" onsubmit="taoBaoCaoSuCo(event)">
                         <div>
-                            <label class="block text-xs text-gray-500 mb-1">Phòng / khu vực *</label>
-                            <select id="incident-room" required class="w-full border border-gray-200 p-3 rounded outline-none focus:border-gold bg-white">
+                            <label class="block text-xs text-[#5c655f] mb-1">Phòng / khu vực *</label>
+                            <select id="incident-room" required class="w-full border border-[#d4d0c5] p-3 outline-none focus:border-[#8b6d43] bg-white">
                                 <option value="">Chọn phòng</option>
                             </select>
                         </div>
                         <div>
-                            <label class="block text-xs text-gray-500 mb-1">Nhóm sự cố *</label>
-                            <select id="incident-category" required class="w-full border border-gray-200 p-3 rounded outline-none focus:border-gold bg-white">
+                            <label class="block text-xs text-[#5c655f] mb-1">Nhóm sự cố *</label>
+                            <select id="incident-category" required class="w-full border border-[#d4d0c5] p-3 outline-none focus:border-[#8b6d43] bg-white">
                                 <option value="Điện">Điện</option>
                                 <option value="Nước">Nước</option>
                                 <option value="Điều hòa">Điều hòa</option>
@@ -195,34 +202,34 @@
                             </select>
                         </div>
                         <div>
-                            <label class="block text-xs text-gray-500 mb-1">Mức độ *</label>
-                            <select id="incident-priority" required class="w-full border border-gray-200 p-3 rounded outline-none focus:border-gold bg-white">
+                            <label class="block text-xs text-[#5c655f] mb-1">Mức độ *</label>
+                            <select id="incident-priority" required class="w-full border border-[#d4d0c5] p-3 outline-none focus:border-[#8b6d43] bg-white">
                                 <option value="Cao">Cao</option>
                                 <option value="Trung bình">Trung bình</option>
                                 <option value="Thấp">Thấp</option>
                             </select>
                         </div>
                         <div class="md:row-span-2">
-                            <label class="block text-xs text-gray-500 mb-1">Mô tả sự cố *</label>
-                            <textarea id="incident-note" rows="4" required class="w-full h-[108px] border border-gray-200 p-3 rounded outline-none focus:border-gold resize-none" placeholder="Ví dụ: Máy lạnh phòng P203 không lạnh, khách yêu cầu kiểm tra gấp."></textarea>
+                            <label class="block text-xs text-[#5c655f] mb-1">Mô tả sự cố *</label>
+                            <textarea id="incident-note" rows="4" required class="w-full h-[108px] border border-[#d4d0c5] p-3 outline-none focus:border-[#8b6d43] resize-none" placeholder="Ví dụ: Máy lạnh phòng P203 không lạnh, cần kiểm tra gấp."></textarea>
                         </div>
-                        <button type="submit" class="md:col-span-3 bg-dark text-white uppercase tracking-widest text-xs font-bold py-3 rounded hover:bg-gold transition">Gửi Báo Cáo Kỹ Thuật</button>
+                        <button type="submit" class="md:col-span-3 bg-[#1f332b] text-white uppercase tracking-wider text-xs font-semibold py-3 hover:bg-[#8b6d43]">Gửi báo cáo kỹ thuật</button>
                     </form>
                 </section>
 
-                <section class="bg-white shadow rounded p-6">
-                    <h3 class="text-lg font-bold mb-4 text-dark border-b pb-2">Luồng xử lý sự cố kỹ thuật</h3>
+                <section class="bg-white border border-[#dedbd1] p-6">
+                    <h3 class="text-lg font-serif mb-4 text-[#1f332b] border-b border-[#e6e3da] pb-2">Luồng xử lý sự cố kỹ thuật</h3>
                     <div class="overflow-x-auto">
                         <table class="w-full text-left text-sm min-w-[1100px]">
-                            <thead class="bg-gray-50 text-gray-600 uppercase text-xs">
+                            <thead class="bg-[#f4f3ec] text-[#5c655f] uppercase text-xs">
                                 <tr>
                                     <th class="p-3">Mã SC</th>
                                     <th class="p-3">Phòng / Khu vực</th>
-                                    <th class="p-3">Sự Cố</th>
-                                    <th class="p-3">Người Báo</th>
-                                    <th class="p-3">Kỹ Thuật</th>
-                                    <th class="p-3">Trạng Thái</th>
-                                    <th class="p-3">Nghiệp Vụ</th>
+                                    <th class="p-3">Sự cố</th>
+                                    <th class="p-3">Người báo</th>
+                                    <th class="p-3">Kỹ thuật</th>
+                                    <th class="p-3">Trạng thái</th>
+                                    <th class="p-3">Nghiệp vụ</th>
                                 </tr>
                             </thead>
                             <tbody id="table-incidents"></tbody>
@@ -231,34 +238,33 @@
                 </section>
             </div>
 
-            <div id="tab-customers" class="hidden bg-white shadow rounded p-6">
-                <h3 class="text-lg font-bold mb-4 text-dark border-b pb-2">Khách hàng liên kết với booking lưu trú</h3>
+            <div id="tab-customers" class="hidden bg-white border border-[#dedbd1] p-6">
+                <h3 class="text-lg font-serif mb-4 text-[#1f332b] border-b border-[#e6e3da] pb-2">Hồ sơ khách hàng</h3>
                 <div class="overflow-x-auto">
                     <table class="w-full text-left text-sm">
-                        <thead class="bg-white text-gray-600 uppercase text-xs border-b">
+                        <thead class="bg-[#f4f3ec] text-[#5c655f] uppercase text-xs border-b border-[#e6e3da]">
                             <tr>
                                 <th class="p-3">Mã KH</th>
-                                <th class="p-3">Họ Tên</th>
-                                <th class="p-3">Liên Hệ</th>
-                                <th class="p-3">Ghi chú</th>
-                                <th class="p-3">Tổng Tiền</th>
+                                <th class="p-3">Họ tên</th>
+                                <th class="p-3">Liên hệ</th>
+                                <th class="p-3">Số lượt đặt</th>
+                                <th class="p-3">Lần đặt gần nhất</th>
                             </tr>
                         </thead>
                         <tbody id="table-customers"></tbody>
                     </table>
                 </div>
             </div>
-
         </div>
     </main>
 
-    <link rel="stylesheet" href="workflows.css">
-    <link rel="stylesheet" href="rooms.css?v=20261101-rooms">
-    <link rel="stylesheet" href="luxury.css">
+    <link rel="stylesheet" href="workflows.css?v=20261202">
+    <link rel="stylesheet" href="rooms.css?v=20261202">
+    <link rel="stylesheet" href="luxury.css?v=20261202">
     <script src="../shared/db-sync.js"></script>
-    <script src="../shared/pms.js"></script>
-    <script src="admin.js?v=20261101-rooms"></script>
-    <script src="workflows.js?v=20261101-label"></script>
-    <script src="rooms.js?v=20261101-rooms"></script>
+    <script src="../shared/pms.js?v=20261202"></script>
+    <script src="admin.js?v=20261202"></script>
+    <script src="workflows.js?v=20261202"></script>
+    <script src="rooms.js?v=20261202"></script>
 </body>
 </html>

@@ -189,7 +189,7 @@ function moFormDatBanSpa() {
         dialog.querySelector('#svc-close').onclick = () => dialog.close();
         dialog.querySelector('#svc-go-book').onclick = () => {
             dialog.close();
-            document.getElementById('booking')?.scrollIntoView({ behavior: 'smooth' });
+            document.getElementById('booking')?.scrollIntoView({ behavior: 'auto' });
         };
         dialog.showModal();
         return;
@@ -387,24 +387,67 @@ taiDuLieuProfile = function () {
         const active = [HotelPMS.S.pending, HotelPMS.S.staying].includes(b.TrangThai);
         const typeName = d.types.find(t => t.MaLoaiPhong === b.MaLoaiPhong)?.TenLoai || b.MaLoaiPhong;
         const reqs = d.extra.requests.filter(q => q.booking === b.MaPDP);
-        const dueLabel = bill.id ? 'Đã tất toán' : (bill.due > 0 ? 'Cần thu thêm' : (bill.due < 0 ? 'Hoàn cọc dư' : 'Đã đủ'));
+        const dueLabel = bill.id
+            ? 'Đã tất toán'
+            : (bill.due > 0 ? 'Cần thu thêm' : (bill.due < 0 ? 'Hoàn cọc dư' : 'Đã cân bằng'));
+        const residenceNote = b.TrangThai === HotelPMS.S.staying && b.KhaiBaoTamTru
+            ? ` · Tạm trú: ${b.KhaiBaoTamTru.status === 'Đã gửi' ? 'Đã khai báo' : 'Đang xử lý'}`
+            : '';
         return `<article class="pms-panel" style="margin-bottom:12px;">
             <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
                 <strong>${escapeHTML(typeName)} · Phòng ${escapeHTML(b.MaPhong)}</strong>
                 <span style="font-size:11px;font-weight:600;padding:3px 9px;${statusBadgeStyle(b.TrangThai)}">${escapeHTML(b.TrangThai)}</span>
             </div>
-            <p class="pms-note" style="margin-top:6px;">Mã phiếu: ${escapeHTML(b.MaPDP)} · ${escapeHTML(b.NgayNhanDuKien)} → ${escapeHTML(b.NgayTraDuKien)}${b.MaKhuyenMai ? ` · Mã ${escapeHTML(b.MaKhuyenMai)}` : ''}</p>
+            <p class="pms-note" style="margin-top:6px;">Mã phiếu: ${escapeHTML(b.MaPDP)} · ${escapeHTML(b.NgayNhanDuKien)} → ${escapeHTML(b.NgayTraDuKien)}${b.MaKhuyenMai ? ` · Mã ${escapeHTML(b.MaKhuyenMai)}` : ''}${escapeHTML(residenceNote)}</p>
             <div style="margin:10px 0;padding:10px 12px;background:#ffffff;border:1px solid #dedbd1;font-size:13px;">
                 <p>Tiền phòng: <strong>${formatTien(bill.roomTotal)}</strong> · Dịch vụ/điều chỉnh: <strong>${formatTien(bill.service)}</strong> · Thuế (${bill.taxRate}%): <strong>${formatTien(bill.tax)}</strong></p>
                 <p style="margin-top:4px;">Tổng chi phí: <strong>${formatTien(bill.total)}</strong> · Cọc đã thu: <strong>${formatTien(bill.deposit)}</strong> · ${dueLabel}: <strong>${formatTien(Math.abs(bill.due))}</strong></p>
+                ${bill.id ? `<p class="pms-note" style="margin:4px 0 0;">Hóa đơn tổng: <strong>${escapeHTML(bill.id)}</strong> · ${escapeHTML(bill.payment?.method || 'Đã thanh toán')}${bill.payment?.ref ? ` (${escapeHTML(bill.payment.ref)})` : ''}</p>` : ''}
                 ${bill.lines.length ? `<div style="margin-top:6px;border-top:1px dashed #d8d4c8;padding-top:6px;">${bill.lines.map(l => `<p class="pms-note" style="margin:3px 0;">• ${escapeHTML(l.label)}: ${formatTien(l.amount)}</p>`).join('')}</div>` : ''}
             </div>
             ${b.GhiChu ? `<p class="pms-note">Ghi chú: ${escapeHTML(b.GhiChu)}</p>` : ''}
-            ${active ? `<div class="pms-actions" style="margin-top:8px;"><button class="pms-btn" data-guest-request="${escapeHTML(b.MaPDP)}">Gửi yêu cầu cho lễ tân</button></div>` : ''}
+            <div class="pms-actions" style="margin-top:8px;">
+                ${active ? `<button class="pms-btn" data-guest-request="${escapeHTML(b.MaPDP)}">Gửi yêu cầu cho lễ tân</button>` : ''}
+                ${bill.id ? `<button class="pms-btn primary" data-guest-invoice="${escapeHTML(b.MaPDP)}">Xem / In hóa đơn tổng</button>` : ''}
+            </div>
             ${reqs.length ? `<div style="margin-top:10px;border-top:1px solid #e5e2d9;padding-top:8px;"><p class="pms-note" style="margin:0 0 4px;"><strong>Yêu cầu đã gửi:</strong></p>${reqs.map(q => `<p class="pms-note" style="margin:4px 0;">• [${escapeHTML(q.kind)}] ${escapeHTML(q.note)} — <em>${escapeHTML(q.status)}</em>${q.response ? ' · Phản hồi: ' + escapeHTML(q.response) : ''}</p>`).join('')}</div>` : ''}
         </article>`;
     }).join('') || '<p class="text-sm text-gray-500">Bạn chưa có đặt phòng nào.</p>';
 };
+
+function hienThiHoaDonKhach(bid) {
+    const user = docDuLieu('CurrentUser', null);
+    if (!user) return;
+    const d = guestPms.load();
+    const b = d.bookings.find(x => x.MaPDP === bid && x.MaKH === user.MaKH);
+    if (!b) return;
+    const inv = guestPms.bill(bid);
+    const dialog = document.getElementById('guest-request-dialog');
+    if (!dialog) return;
+    const dueLabel = inv.due > 0 ? 'Đã thu thêm' : inv.due < 0 ? 'Đã hoàn cọc dư' : 'Cấn trừ đủ từ tiền cọc';
+    dialog.innerHTML = `
+        <h2>${inv.id ? 'Hóa đơn tổng ' + escapeHTML(inv.id) : 'Chi tiết sổ phòng'}</h2>
+        <p class="pms-note">Khách hàng: <strong>${escapeHTML(user.HoTen)}</strong> · Phiếu <strong>${escapeHTML(b.MaPDP)}</strong> · Phòng <strong>${escapeHTML(b.MaPhong)}</strong></p>
+        <div class="pms-scroll"><table class="pms-table">
+            <thead><tr><th>Nội dung</th><th>Số tiền</th></tr></thead>
+            <tbody>
+                <tr><td>Tiền phòng (${escapeHTML(b.NgayNhanDuKien)} → ${escapeHTML(b.NgayTraDuKien)})</td><td>${formatTien(inv.roomTotal)}</td></tr>
+                ${inv.lines.map(l => `<tr><td>${escapeHTML(l.label)}</td><td>${formatTien(l.amount)}</td></tr>`).join('')}
+                <tr><td>Thuế (${inv.taxRate}%)</td><td>${formatTien(inv.tax)}</td></tr>
+                <tr><td><strong>Tổng cộng</strong></td><td><strong>${formatTien(inv.total)}</strong></td></tr>
+                <tr><td>Tiền cọc đã cấn trừ</td><td>${formatTien(inv.deposit)}</td></tr>
+                <tr><td><strong>${dueLabel}</strong></td><td><strong>${formatTien(Math.abs(inv.due))}</strong></td></tr>
+            </tbody>
+        </table></div>
+        <p class="pms-note">${inv.payment ? 'Phương thức: ' + escapeHTML(inv.payment.method) + (inv.payment.ref ? ' · Mã GD: ' + escapeHTML(inv.payment.ref) : '') : ''}</p>
+        <div class="pms-actions">
+            <button type="button" class="pms-btn primary" id="guest-inv-print">In hóa đơn</button>
+            <button type="button" class="pms-btn" id="guest-inv-close">Đóng</button>
+        </div>`;
+    dialog.querySelector('#guest-inv-close').onclick = () => dialog.close();
+    dialog.querySelector('#guest-inv-print').onclick = () => window.print();
+    if (!dialog.open) dialog.showModal();
+}
 
 document.addEventListener('click', e => {
     if (e.target.closest('#btn-open-service-booking')) {
@@ -425,8 +468,14 @@ document.addEventListener('click', e => {
             renderRooms();
             hienThongBao(`Đã chọn ưu đãi ${promo.code} (-${promo.percent}%).`);
             const card = document.querySelector(`[data-room-id="${promo.type}"]`) || document.getElementById('booking');
-            card?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+            card?.scrollIntoView({ behavior: 'auto', block: 'center' });
         }
+        return;
+    }
+
+    const invBtn = e.target.closest('[data-guest-invoice]');
+    if (invBtn) {
+        hienThiHoaDonKhach(invBtn.dataset.guestInvoice);
         return;
     }
 

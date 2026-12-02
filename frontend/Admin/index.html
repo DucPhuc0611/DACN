@@ -3,13 +3,16 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>SSA PMS | Chuyển hướng</title>
-    <meta http-equiv="refresh" content="0; url=admin.html?v=20260608-session-tab">
+    <title>SSA Hotel PMS | Chuyển hướng</title>
 </head>
 <body>
-    <p>Đang chuyển đến hệ thống nhân viên...</p>
+    <p>Đang chuyển đến hệ thống quản trị SSA Hotel PMS...</p>
     <script>
-        window.location.replace('admin.html?v=20260608-session-tab');
+        if (location.protocol === 'file:') {
+            window.location.replace('admin.html');
+        } else {
+            window.location.replace('/admin');
+        }
     </script>
 </body>
 </html>
