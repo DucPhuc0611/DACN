@@ -14,6 +14,14 @@ const DEFAULT_CUSTOMERS = [
         SDT: '0901234567',
         Email: 'phuc@hutech.edu.vn'
     }
+    {
+        MaKH: 'KH02',
+        username: 'long',
+        password: '123',
+        HoTen: 'Đặng Ngọc Kim Long',
+        SDT: '0971616851',
+        Email: 'q8.kimlong@gmail.com'
+    }
 ];
 
 const DEFAULT_ROOM_TYPES = [
