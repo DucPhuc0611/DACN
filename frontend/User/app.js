@@ -13,7 +13,7 @@ const DEFAULT_CUSTOMERS = [
         HoTen: 'Hoàng Gia Đức Phúc',
         SDT: '0901234567',
         Email: 'phuc@hutech.edu.vn'
-    }
+    },
     {
         MaKH: 'KH02',
         username: 'long',
