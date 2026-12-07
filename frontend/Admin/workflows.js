@@ -637,16 +637,21 @@ function renderOperations() {
     }
 
     if (operationTab === 'audit' && pms.can(currentStaff, 'report')) {
-        body += '<h4>Chiến dịch khuyến mãi</h4>' +
+        body += '<h4>Chiến dịch khuyến mãi (Voucher giới hạn mỗi ngày)</h4>' +
             `<div class="pms-actions">${pmsButton('Lập chiến dịch khuyến mãi', 'promotion', '', 'approve')}</div>` +
-            pmsTable(['Mã', 'Hạng phòng', 'Khoảng áp dụng', 'Giảm', 'Trạng thái', ''], d.extra.promotions.map(p => [
-                `<strong>${esc(p.code)}</strong>`,
-                esc(d.types.find(t => t.MaLoaiPhong === p.type)?.TenLoai || p.type),
-                esc(p.start + ' → ' + p.end),
-                p.percent + '%',
-                esc(p.status),
-                p.status === 'Chờ duyệt' ? pmsButton('Phê duyệt', 'approve-promotion', p.id, 'manage') : '—'
-            ]));
+            pmsTable(['Mã', 'Hạng phòng', 'Khoảng áp dụng', 'Giảm', 'Suất hôm nay', 'Trạng thái', ''], d.extra.promotions.map(p => {
+                const q = pms.promoQuota(p.code, date);
+                const quotaText = q.limit > 0 ? `Còn ${q.remaining}/${q.limit} suất` : 'Không giới hạn';
+                return [
+                    `<strong>${esc(p.code)}</strong>`,
+                    esc(d.types.find(t => t.MaLoaiPhong === p.type)?.TenLoai || p.type),
+                    esc(p.start + ' → ' + p.end),
+                    p.percent + '%',
+                    esc(quotaText),
+                    esc(p.status),
+                    p.status === 'Chờ duyệt' ? pmsButton('Phê duyệt', 'approve-promotion', p.id, 'manage') : '—'
+                ];
+            }));
     }
 
     document.getElementById('tab-operations').innerHTML = `
@@ -679,7 +684,8 @@ function pmsAction(action, bid) {
             field('type', 'Hạng phòng', 'select', '', d.types.map(t => opt(t.MaLoaiPhong, t.TenLoai))),
             field('start', 'Ngày bắt đầu', 'date', d.extra.businessDate),
             field('end', 'Ngày kết thúc (ngày trả tối đa)', 'date', HotelPMS.nextDay(d.extra.businessDate)),
-            field('percent', 'Giảm (%)', 'number', 10)
+            field('percent', 'Giảm (%)', 'number', 10),
+            field('dailyLimit', 'Giới hạn suất voucher mỗi ngày (5–10 suất)', 'number', 8)
         ], p => pms.promotion(actor, p));
     }
 

@@ -61,17 +61,33 @@
         </div>
     </nav>
 
+    <section id="offers" class="voucher-banner" aria-label="Săn flash voucher giới hạn theo ngày">
+        <div class="voucher-banner-lead">
+            <span class="voucher-flash-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor"><path d="M13 2L4 14h6l-1 8 9-12h-6l1-8z"/></svg>
+            </span>
+            <div class="voucher-lead-copy">
+                <strong>FLASH DEAL HÔM NAY</strong>
+                <span id="voucher-countdown">5–10 suất/ngày · Làm mới 00:00</span>
+            </div>
+            <span id="hero-promo-count" class="voucher-total-pill">Còn 0 suất</span>
+        </div>
+        <div class="voucher-marquee-viewport" title="Di chuột vào để dừng và bấm Giật ngay">
+            <div id="hero-promo-list" class="voucher-marquee-track" aria-live="polite"></div>
+        </div>
+    </section>
+
     <span id="home" class="section-anchor" aria-hidden="true"></span>
     <header id="home-section" class="hotel-hero relative bg-dark bg-cover bg-center" style="background-image: url('assets/hotel-hero.webp');">
         <div aria-hidden="true" class="hero-shade absolute inset-0"></div>
-        <div class="section-shell hero-grid relative z-10">
+        <div class="section-shell hero-grid hero-grid-single relative z-10">
             <div class="hero-content text-white">
                 <p class="hero-location">86 Lê Thánh Tôn, Phường Bến Nghé, Quận 1, TP. Hồ Chí Minh</p>
                 <h1 id="home-title" tabindex="-1" class="font-serif">
                     Nghỉ ngơi trọn vẹn giữa trung tâm Sài Gòn
                 </h1>
                 <p class="hero-description">
-                    Phòng ở thoáng sáng, cách Chợ Bến Thành và Nhà hát Thành phố vài phút đi bộ. Đặt trực tiếp trên website để giữ phòng ngay và thanh toán tại quầy lễ tân.
+                    Phòng ở thoáng sáng, cách Chợ Bến Thành và Nhà hát Thành phố vài phút đi bộ. Săn voucher giới hạn trong ngày ngay phía trên hoặc đặt trực tiếp để giữ phòng và thanh toán tại quầy lễ tân.
                 </p>
                 <div class="hero-meta">
                     <span>Nhận phòng từ 14:00</span>
@@ -83,18 +99,6 @@
                     <a href="#location" class="hero-btn-secondary">Xem vị trí bản đồ</a>
                 </div>
             </div>
-
-            <aside id="offers" class="hero-promo-panel" aria-labelledby="hero-promo-title">
-                <div class="hero-promo-head">
-                    <div>
-                        <span class="promo-kicker">Ưu đãi đặt trực tiếp</span>
-                        <h2 id="hero-promo-title">Khuyến mãi đang áp dụng</h2>
-                    </div>
-                    <span id="hero-promo-count" class="promo-status-badge">3 ưu đãi</span>
-                </div>
-                <div id="hero-promo-list" class="hero-promo-list" aria-live="polite"></div>
-                <p class="hero-promo-foot">Chọn "Áp dụng" để tự động điền mã giảm giá vào bước đặt phòng. Không thu phí thanh toán trước.</p>
-            </aside>
         </div>
     </header>
 

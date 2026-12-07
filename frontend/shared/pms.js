@@ -156,6 +156,23 @@
             return d.incidents.some(x => x.MaPhong === rid && x.TrangThai !== S.done);
         }
 
+        function promoQuota(d, promo, date) {
+            const targetDate = date || d.extra.businessDate || today();
+            const limit = Number(promo?.dailyLimit || 0);
+            if (!promo || limit <= 0) {
+                return { limit: 0, used: 0, remaining: null, exhausted: false, date: targetDate };
+            }
+            const usedFromBookings = d.bookings.filter(b =>
+                b.MaKhuyenMai === promo.code &&
+                b.TrangThai !== S.cancelled &&
+                (b.NgayDatKM === targetDate || (!b.NgayDatKM && String(b.NgayTao || '').slice(0, 10) === targetDate))
+            ).length;
+            const usedStored = Number((promo.usedByDate && promo.usedByDate[targetDate]) || 0);
+            const used = Math.max(usedFromBookings, usedStored);
+            const remaining = Math.max(0, limit - used);
+            return { limit, used, remaining, exhausted: remaining <= 0, date: targetDate };
+        }
+
         function quote(d, p) {
             const type = d.types.find(t => t.MaLoaiPhong === p.type);
             if (!type) throw Error('Hạng phòng không tồn tại.');
@@ -167,6 +184,14 @@
                 const promo = d.extra.promotions.find(x => x.code === code && x.status === 'Đã duyệt');
                 if (!promo || p.start < promo.start || p.end > promo.end || promo.type !== p.type) {
                     throw Error('Mã khuyến mãi chưa duyệt hoặc không áp dụng cho lịch/hạng phòng này.');
+                }
+                if (!p.ignoreDailyLimit) {
+                    const q = promoQuota(d, promo, d.extra.businessDate);
+                    if (q.limit > 0 && q.remaining < qty) {
+                        throw Error(q.remaining === 0
+                            ? `Voucher "${code}" hôm nay đã hết suất (${q.used}/${q.limit} suất). Hẹn bạn quay lại vào ngày mai.`
+                            : `Voucher "${code}" hôm nay chỉ còn ${q.remaining}/${q.limit} suất, không đủ cho ${qty} phòng.`);
+                    }
                 }
                 rate = money(rate * (1 - promo.percent / 100));
                 if (rate < (type.GiaSan || 0)) throw Error('Giá khuyến mãi thấp hơn giá sàn.');
@@ -336,7 +361,12 @@
             recover,
             available: (rid, a, b, except) => available(load(), rid, a, b, except),
             bill: bid => bill(load(), bid),
-            quote: p => quote(load(), p)
+            quote: p => quote(load(), p),
+            promoQuota: (code, date) => {
+                const d = load();
+                const promo = d.extra.promotions.find(x => x.code === String(code || '').trim().toUpperCase());
+                return promoQuota(d, promo, date);
+            }
         };
 
         // 1.1 UC Đặt phòng
@@ -355,6 +385,9 @@
             const deposit = actor.MaKH ? 0 : amount(p.deposit || 0);
             const cents = Math.round(deposit * 100);
             const { rate } = quote(d, p);
+            const promoCode = String(p.promo || '').trim().toUpperCase();
+            const promoObj = promoCode ? d.extra.promotions.find(x => x.code === promoCode && x.status === 'Đã duyệt') : null;
+            const prevPromoUsed = promoObj ? promoQuota(d, promoObj, d.extra.businessDate).used : 0;
             const bids = rooms.slice(0, qty).map((r, i) => {
                 const bid = id('PDP-');
                 const depShare = (Math.floor(cents / qty) + (i < cents % qty ? 1 : 0)) / 100;
@@ -373,8 +406,9 @@
                     GhiChu: String(p.note || '').slice(0, 2000),
                     TrangThai: S.pending,
                     NgayTao: clock().toISOString(),
+                    NgayDatKM: promoCode ? d.extra.businessDate : '',
                     ThueSuat: d.extra.settings.tax,
-                    MaKhuyenMai: String(p.promo || '').trim().toUpperCase()
+                    MaKhuyenMai: promoCode
                 });
                 if (depShare > 0) {
                     d.extra.payments.push({
@@ -388,6 +422,10 @@
                 }
                 return bid;
             });
+            if (promoObj && Number(promoObj.dailyLimit || 0) > 0) {
+                promoObj.usedByDate ||= {};
+                promoObj.usedByDate[d.extra.businessDate] = prevPromoUsed + qty;
+            }
             return bids;
         }, actor?.MaKH ? null : 'booking');
 
@@ -396,7 +434,7 @@
             if (p.start < today() || p.start < d.extra.businessDate) throw Error('Ngày nhận phòng đã qua.');
             const n = nights(p.start, p.end);
             if (!available(d, b.MaPhong, p.start, p.end, bid)) throw Error('Phòng không khả dụng cho lịch mới.');
-            if (b.MaKhuyenMai) quote(d, { type: b.MaLoaiPhong, start: p.start, end: p.end, promo: b.MaKhuyenMai });
+            if (b.MaKhuyenMai) quote(d, { type: b.MaLoaiPhong, start: p.start, end: p.end, promo: b.MaKhuyenMai, ignoreDailyLimit: true });
             b.NgayNhanDuKien = p.start;
             b.NgayTraDuKien = p.end;
             b.SoDem = n;
@@ -410,6 +448,13 @@
             b.TrangThai = S.cancelled;
             b.NgayHuy = clock().toISOString();
             b.TienCocDaHoan = amount(refund);
+            if (b.MaKhuyenMai) {
+                const promoDate = b.NgayDatKM || String(b.NgayTao || '').slice(0, 10);
+                const promoObj = d.extra.promotions.find(x => x.code === b.MaKhuyenMai);
+                if (promoObj && promoObj.usedByDate && promoDate && Number(promoObj.usedByDate[promoDate] || 0) > 0) {
+                    promoObj.usedByDate[promoDate] = Math.max(0, Number(promoObj.usedByDate[promoDate]) - 1);
+                }
+            }
             if (refund > 0) {
                 d.extra.payments.push({
                     id: id('TT-'),
@@ -980,6 +1025,8 @@
             }
             const percent = amount(p.percent);
             if (percent <= 0 || percent > 100) throw Error('Mức giảm phải lớn hơn 0 và tối đa 100%.');
+            const dailyLimit = p.dailyLimit !== undefined && p.dailyLimit !== '' ? count(p.dailyLimit) : 8;
+            if (dailyLimit < 1 || dailyLimit > 50) throw Error('Giới hạn voucher mỗi ngày phải từ 1 đến 50 suất.');
             if (!d.types.some(x => x.MaLoaiPhong === p.type)) throw Error('Hạng phòng không tồn tại.');
             d.extra.promotions.push({
                 id: id('KM-'),
@@ -989,6 +1036,8 @@
                 start: p.start,
                 end: p.end,
                 percent,
+                dailyLimit,
+                usedByDate: {},
                 status: 'Chờ duyệt',
                 createdBy: actor.MaNV
             });

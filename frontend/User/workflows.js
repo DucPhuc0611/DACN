@@ -4,16 +4,20 @@ async function guestWrite(run) {
     return run();
 }
 
+const DEFAULT_DAILY_LIMITS = { LP_KING: 10, LP_TWIN: 8, LP_SUITE: 5 };
+
 const DEFAULT_PROMOTIONS = [
     {
         id: 'KM-SEED-1',
         code: 'SSA15',
         title: 'Đặt sớm trực tuyến',
-        description: 'Giảm 15% cho Phòng Tiêu Chuẩn King khi đặt trực tiếp.',
+        description: 'Giảm 15% cho Phòng Tiêu Chuẩn King (giới hạn 10 suất mỗi ngày).',
         type: 'LP_KING',
         start: '2026-01-01',
         end: '2027-12-31',
         percent: 15,
+        dailyLimit: 10,
+        usedByDate: {},
         status: 'Đã duyệt',
         createdBy: 'truongca',
         approvedBy: 'NV01'
@@ -22,11 +26,13 @@ const DEFAULT_PROMOTIONS = [
         id: 'KM-SEED-2',
         code: 'TWIN10',
         title: 'Ưu đãi nhóm bạn & gia đình',
-        description: 'Giảm 10% cho Phòng Cao Cấp Twin (tối đa 4 khách).',
+        description: 'Giảm 10% cho Phòng Cao Cấp Twin (giới hạn 8 suất mỗi ngày).',
         type: 'LP_TWIN',
         start: '2026-01-01',
         end: '2027-12-31',
         percent: 10,
+        dailyLimit: 8,
+        usedByDate: {},
         status: 'Đã duyệt',
         createdBy: 'truongca',
         approvedBy: 'NV01'
@@ -35,11 +41,13 @@ const DEFAULT_PROMOTIONS = [
         id: 'KM-SEED-3',
         code: 'SUITE12',
         title: 'Nghỉ dưỡng hạng Suite',
-        description: 'Giảm 12% cho SSA Executive Suite kèm bữa sáng.',
+        description: 'Giảm 12% cho SSA Executive Suite (giới hạn 5 suất mỗi ngày).',
         type: 'LP_SUITE',
         start: '2026-01-01',
         end: '2027-12-31',
         percent: 12,
+        dailyLimit: 5,
+        usedByDate: {},
         status: 'Đã duyệt',
         createdBy: 'truongca',
         approvedBy: 'NV01'
@@ -51,8 +59,23 @@ window.maKhuyenMaiDangChon = null;
 function damBaoKhuyenMaiMacDinh() {
     try {
         const d = guestPms.load();
+        let changed = false;
         if (!Array.isArray(d.extra.promotions) || d.extra.promotions.length === 0) {
-            d.extra.promotions = DEFAULT_PROMOTIONS;
+            d.extra.promotions = DEFAULT_PROMOTIONS.map(p => ({ ...p, usedByDate: {} }));
+            changed = true;
+        } else {
+            d.extra.promotions.forEach(p => {
+                if (!Number(p.dailyLimit)) {
+                    p.dailyLimit = DEFAULT_DAILY_LIMITS[p.type] || 8;
+                    changed = true;
+                }
+                if (!p.usedByDate || typeof p.usedByDate !== 'object') {
+                    p.usedByDate = {};
+                    changed = true;
+                }
+            });
+        }
+        if (changed) {
             localStorage.setItem('SSA_Workflows_v1', JSON.stringify(d.extra));
         }
     } catch {}
@@ -66,6 +89,28 @@ function layDanhSachKhuyenMaiHieuLuc() {
     } catch {
         return [];
     }
+}
+
+function layThongTinSuatVoucher(promo) {
+    if (!promo) return { limit: 0, used: 0, remaining: null, exhausted: false };
+    try {
+        return guestPms.promoQuota(promo.code);
+    } catch {
+        const limit = Number(promo.dailyLimit || DEFAULT_DAILY_LIMITS[promo.type] || 8);
+        return { limit, used: 0, remaining: limit, exhausted: false };
+    }
+}
+
+function capNhatDemNguocVoucher() {
+    const el = document.getElementById('voucher-countdown');
+    if (!el) return;
+    const now = new Date();
+    const endOfDay = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 23, 59, 59);
+    const diffSec = Math.max(0, Math.floor((endOfDay - now) / 1000));
+    const hh = String(Math.floor(diffSec / 3600)).padStart(2, '0');
+    const mm = String(Math.floor((diffSec % 3600) / 60)).padStart(2, '0');
+    const ss = String(diffSec % 60).padStart(2, '0');
+    el.textContent = `5–10 suất/ngày · Làm mới sau ${hh}:${mm}:${ss}`;
 }
 
 function statusBadgeStyle(status) {
@@ -84,42 +129,82 @@ function capNhatThanhKhuyenMaiDangChon() {
         bar.hidden = true;
         return;
     }
+    const q = layThongTinSuatVoucher(p);
+    if (q.exhausted) {
+        window.maKhuyenMaiDangChon = null;
+        bar.hidden = true;
+        return;
+    }
     const roomName = timLoaiPhong(p.type)?.TenLoai || p.type;
-    txt.textContent = `Đang chọn mã ${p.code} (giảm ${p.percent}% cho ${roomName}). Mã sẽ tự động điền khi bạn bấm Đặt phòng ngay.`;
+    const quotaNote = q.limit > 0 ? ` · Còn ${q.remaining}/${q.limit} suất hôm nay` : '';
+    txt.textContent = `Đã giật voucher ${p.code} (giảm ${p.percent}% cho ${roomName}${quotaNote}). Đặt phòng ngay để chốt ưu đãi trước khi hết suất!`;
     bar.hidden = false;
 }
 
 function renderHeroPromotions() {
-    const list = document.getElementById('hero-promo-list');
+    const track = document.getElementById('hero-promo-list');
     const badge = document.getElementById('hero-promo-count');
-    if (!list) return;
+    if (!track) return;
 
     const promos = layDanhSachKhuyenMaiHieuLuc();
-    if (badge) badge.textContent = promos.length ? `${promos.length} ưu đãi` : 'Đang cập nhật';
-
     if (!promos.length) {
-        list.innerHTML = '<p class="promo-empty">Hiện chưa có mã khuyến mãi mới. Giá phòng tiêu chuẩn đã bao gồm nhận phòng linh hoạt và hủy miễn phí trước 24 giờ.</p>';
+        if (badge) {
+            badge.textContent = 'Đang cập nhật';
+            badge.classList.remove('is-empty');
+        }
+        track.style.animation = 'none';
+        track.innerHTML = '<div class="voucher-empty-banner">Hiện chưa có voucher khuyến mãi mới trong ngày. Giá phòng tiêu chuẩn đã bao gồm nhận phòng linh hoạt và hủy miễn phí trước 24 giờ.</div>';
         return;
     }
 
-    list.innerHTML = promos.slice(0, 3).map(p => {
+    let totalRemaining = 0;
+    const cardsHtml = promos.map(p => {
         const roomName = timLoaiPhong(p.type)?.TenLoai || p.type;
-        const selected = window.maKhuyenMaiDangChon?.code === p.code;
+        const q = layThongTinSuatVoucher(p);
+        const limit = q.limit > 0 ? q.limit : (DEFAULT_DAILY_LIMITS[p.type] || 8);
+        const remaining = q.remaining !== null ? q.remaining : limit;
+        totalRemaining += remaining;
+        const pctLeft = limit > 0 ? Math.max(0, Math.min(100, Math.round((remaining / limit) * 100))) : 100;
+        const isSoldOut = remaining <= 0;
+        const isLow = !isSoldOut && remaining <= 3;
+        const selected = !isSoldOut && window.maKhuyenMaiDangChon?.code === p.code;
+        const quotaLabel = isSoldOut
+            ? `Hết suất (0/${limit})`
+            : isLow
+                ? `Sắp hết! Còn ${remaining}/${limit} suất`
+                : `Còn ${remaining}/${limit} suất hôm nay`;
+        const stubTag = isSoldOut ? 'HẾT' : (isLow ? 'SẮP HẾT' : 'FLASH');
+        const btnText = isSoldOut ? 'Hết suất' : (selected ? 'Đã giật ✓' : 'Giật ngay');
+
         return `
-        <article class="promo-item ${selected ? 'is-selected' : ''}">
-            <div class="promo-percent">-${Number(p.percent)}%</div>
-            <div class="promo-info">
-                <strong>${escapeHTML(p.title || `Ưu đãi ${roomName}`)}</strong>
-                <span>${escapeHTML(roomName)}</span>
-                <div class="promo-code-row">
-                    <span class="promo-code-tag">${escapeHTML(p.code)}</span>
+        <article class="voucher-pill ${selected ? 'is-selected' : ''} ${isLow ? 'is-low' : ''} ${isSoldOut ? 'is-soldout' : ''}">
+            <div class="voucher-pill-discount"><span>-${Number(p.percent)}%</span><small>${stubTag}</small></div>
+            <div class="voucher-pill-body">
+                <div class="voucher-pill-top">
+                    <strong>${escapeHTML(roomName)}</strong>
+                    <span class="voucher-pill-code">${escapeHTML(p.code)}</span>
+                </div>
+                <div class="voucher-pill-quota">
+                    <strong>${escapeHTML(quotaLabel)}</strong>
+                    <span class="voucher-quota-bar" aria-hidden="true"><span class="voucher-quota-fill" style="width:${pctLeft}%"></span></span>
                 </div>
             </div>
-            <button type="button" class="promo-apply-btn" data-select-promo="${escapeHTML(p.code)}">
-                ${selected ? 'Đã chọn' : 'Áp dụng'}
+            <button type="button" class="voucher-catch-btn" data-select-promo="${escapeHTML(p.code)}" ${isSoldOut ? 'disabled' : ''}>
+                ${btnText}
             </button>
         </article>`;
     }).join('');
+
+    if (badge) {
+        badge.textContent = totalRemaining > 0 ? `Còn ${totalRemaining} suất` : 'Hết suất hôm nay';
+        badge.classList.toggle('is-empty', totalRemaining <= 0);
+    }
+
+    // Lặp nhóm voucher 2 lần bằng .voucher-marquee-group để CSS translateX(-50%) chạy vòng liền mạch không bị giật
+    const repeatCount = promos.length === 1 ? 3 : (promos.length === 2 ? 2 : 1);
+    const groupHtml = `<div class="voucher-marquee-group">${cardsHtml.repeat(repeatCount)}</div>`;
+    track.style.animation = '';
+    track.innerHTML = groupHtml + groupHtml.replace('<div class="voucher-marquee-group">', '<div class="voucher-marquee-group" aria-hidden="true">');
 }
 
 function renderGuestServices() {
@@ -245,11 +330,14 @@ function renderBookingPromoChips(maLoaiPhong) {
         wrap.replaceChildren();
         return;
     }
-    wrap.innerHTML = promos.map(p => `
-        <button type="button" class="promo-chip ${currentCode === p.code ? 'is-active' : ''}" data-pick-booking-promo="${escapeHTML(p.code)}">
-            ${escapeHTML(p.code)} (-${Number(p.percent)}%)
-        </button>
-    `).join('');
+    wrap.innerHTML = promos.map(p => {
+        const q = layThongTinSuatVoucher(p);
+        const quotaTxt = q.limit > 0 ? (q.exhausted ? ' · Hết suất' : ` · còn ${q.remaining}/${q.limit}`) : '';
+        return `
+        <button type="button" class="promo-chip ${currentCode === p.code && !q.exhausted ? 'is-active' : ''}" data-pick-booking-promo="${escapeHTML(p.code)}" ${q.exhausted ? 'disabled' : ''}>
+            ${escapeHTML(p.code)} (-${Number(p.percent)}%${escapeHTML(quotaTxt)})
+        </button>`;
+    }).join('');
 }
 
 // Dùng chung bộ kiểm tra quỹ phòng với PMS
@@ -358,6 +446,8 @@ xuLyDatPhong = async function (e) {
         dongModal('booking-modal');
         document.getElementById('booking-form').reset();
         document.getElementById('booking-summary').classList.add('hidden');
+        capNhatThanhKhuyenMaiDangChon();
+        renderHeroPromotions();
         renderRooms();
         taiDuLieuProfile();
         hienThiXacNhanDatPhong(ids);
@@ -460,13 +550,20 @@ document.addEventListener('click', e => {
         const code = promoBtn.dataset.selectPromo;
         const promo = layDanhSachKhuyenMaiHieuLuc().find(p => p.code === code);
         if (promo) {
+            const q = layThongTinSuatVoucher(promo);
+            if (q.exhausted) {
+                hienThongBao(`Voucher ${promo.code} hôm nay đã hết suất!`, true);
+                renderHeroPromotions();
+                return;
+            }
             window.maKhuyenMaiDangChon = promo;
             boLocHangPhong = 'all';
             document.querySelectorAll('[data-room-category]').forEach(tab => tab.setAttribute('aria-pressed', String(tab.dataset.roomCategory === 'all')));
             capNhatThanhKhuyenMaiDangChon();
             renderHeroPromotions();
             renderRooms();
-            hienThongBao(`Đã chọn ưu đãi ${promo.code} (-${promo.percent}%).`);
+            const leftMsg = q.limit > 0 ? ` — còn ${q.remaining}/${q.limit} suất hôm nay!` : '!';
+            hienThongBao(`Đã giật mã ${promo.code} (-${promo.percent}%)${leftMsg} Đặt phòng ngay để chốt ưu đãi.`);
             const card = document.querySelector(`[data-room-id="${promo.type}"]`) || document.getElementById('booking');
             card?.scrollIntoView({ behavior: 'auto', block: 'center' });
         }
@@ -526,6 +623,8 @@ window.addEventListener('DOMContentLoaded', () => {
     guestPms.recover();
     damBaoKhuyenMaiMacDinh();
     renderHeroPromotions();
+    capNhatDemNguocVoucher();
+    setInterval(capNhatDemNguocVoucher, 1000);
     capNhatThanhKhuyenMaiDangChon();
     renderRooms();
     renderGuestServices();

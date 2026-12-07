@@ -382,7 +382,11 @@ function layTieuChiTimPhong() {
 
 function layUuDaiChoHangPhong(maLoaiPhong, start, end) {
     if (typeof layDanhSachKhuyenMaiHieuLuc !== 'function') return null;
-    const promos = layDanhSachKhuyenMaiHieuLuc().filter(p => p.type === maLoaiPhong && (!start || p.start <= start) && (!end || p.end >= end));
+    const promos = layDanhSachKhuyenMaiHieuLuc().filter(p => {
+        if (p.type !== maLoaiPhong || (start && p.start > start) || (end && p.end < end)) return false;
+        if (typeof layThongTinSuatVoucher === 'function' && layThongTinSuatVoucher(p).exhausted) return false;
+        return true;
+    });
     if (!promos.length) return null;
     if (window.maKhuyenMaiDangChon) {
         const chosen = promos.find(p => p.code === window.maKhuyenMaiDangChon.code);
@@ -449,7 +453,11 @@ function renderRooms() {
                 <button type="button" class="booking-details-link" data-room-detail="${maLoaiPhong}">Xem ảnh &amp; chi tiết phòng</button>
             </div>
             <div class="booking-room-rate">
-                ${promo ? `<span class="rate-promo-pill">Mã ${escapeHTML(promo.code)} · Giảm ${Number(promo.percent)}%</span>` : '<span class="eyebrow">Giá tiêu chuẩn</span>'}
+                ${promo ? (() => {
+                    const q = typeof layThongTinSuatVoucher === 'function' ? layThongTinSuatVoucher(promo) : null;
+                    const qText = q && q.limit > 0 ? ` · Còn ${q.remaining}/${q.limit} suất` : '';
+                    return `<span class="rate-promo-pill">Mã ${escapeHTML(promo.code)} · Giảm ${Number(promo.percent)}%${escapeHTML(qText)}</span>`;
+                })() : '<span class="eyebrow">Giá tiêu chuẩn</span>'}
                 <div class="rate-price-row">
                     ${promo ? `<span class="rate-original">${formatTien(baseRate)}</span>` : ''}
                     <strong>${formatTien(effectiveRate)}</strong>
