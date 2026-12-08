@@ -305,6 +305,10 @@ function renderHomeRooms() {
 }
 
 function tiepTucDatPhongSauDangNhap() {
+    if (typeof tiepTucGiatVoucherSauDangNhap === 'function' && window.maVoucherChoDangNhap) {
+        tiepTucGiatVoucherSauDangNhap();
+        return;
+    }
     if (!loaiPhongChoDangNhap) return;
     const maLoaiPhong = loaiPhongChoDangNhap;
     loaiPhongChoDangNhap = null;
@@ -381,12 +385,13 @@ function layTieuChiTimPhong() {
 }
 
 function layUuDaiChoHangPhong(maLoaiPhong, start, end) {
-    if (typeof layDanhSachKhuyenMaiHieuLuc !== 'function') return null;
-    const promos = layDanhSachKhuyenMaiHieuLuc().filter(p => {
-        if (p.type !== maLoaiPhong || (start && p.start > start) || (end && p.end < end)) return false;
-        if (typeof layThongTinSuatVoucher === 'function' && layThongTinSuatVoucher(p).exhausted) return false;
-        return true;
-    });
+    const user = docDuLieu('CurrentUser', null);
+    if (!user || typeof layDanhSachVoucherCuaTaiKhoan !== 'function') return null;
+    const promos = layDanhSachVoucherCuaTaiKhoan(user).filter(p =>
+        p.type === maLoaiPhong &&
+        (!start || p.start <= start) &&
+        (!end || p.end >= end)
+    );
     if (!promos.length) return null;
     if (window.maKhuyenMaiDangChon) {
         const chosen = promos.find(p => p.code === window.maKhuyenMaiDangChon.code);
@@ -456,7 +461,7 @@ function renderRooms() {
                 ${promo ? (() => {
                     const q = typeof layThongTinSuatVoucher === 'function' ? layThongTinSuatVoucher(promo) : null;
                     const qText = q && q.limit > 0 ? ` · Còn ${q.remaining}/${q.limit} suất` : '';
-                    return `<span class="rate-promo-pill">Mã ${escapeHTML(promo.code)} · Giảm ${Number(promo.percent)}%${escapeHTML(qText)}</span>`;
+                    return `<span class="rate-promo-pill">Đã giật mã ${escapeHTML(promo.code)} · Giảm ${Number(promo.percent)}%${escapeHTML(qText)}</span>`;
                 })() : '<span class="eyebrow">Giá tiêu chuẩn</span>'}
                 <div class="rate-price-row">
                     ${promo ? `<span class="rate-original">${formatTien(baseRate)}</span>` : ''}
@@ -615,6 +620,7 @@ function xuLyDangXuat() {
     localStorage.removeItem('CurrentUser');
     checkLoginStatus();
     taiDuLieuProfile();
+    if (typeof xoaTrangThaiVoucherKhiDangXuat === 'function') xoaTrangThaiVoucherKhiDangXuat();
     hienThongBao('Bạn đã đăng xuất khỏi tài khoản.');
 }
 
@@ -641,6 +647,7 @@ function taiDuLieuProfile() {
 function chuanBiDatPhong(maLoaiPhong) {
     const user = docDuLieu('CurrentUser', null);
     if (!user) {
+        window.maVoucherChoDangNhap = null;
         loaiPhongChoDangNhap = maLoaiPhong;
         hienThongBao('Vui lòng đăng nhập hoặc tạo tài khoản để hoàn tất đặt phòng.');
         moModal('login-modal');

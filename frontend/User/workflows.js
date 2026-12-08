@@ -54,7 +54,82 @@ const DEFAULT_PROMOTIONS = [
     }
 ];
 
+const USER_VOUCHER_KEY = 'SSA_UserVouchers_v1';
 window.maKhuyenMaiDangChon = null;
+window.maVoucherChoDangNhap = null;
+
+function layNgayKinhDoanhHienTai() {
+    try {
+        return guestPms.load().extra.businessDate || guestPms.today();
+    } catch {
+        return guestPms.today();
+    }
+}
+
+function docKhoVoucherTaiKhoan() {
+    try {
+        const raw = JSON.parse(localStorage.getItem(USER_VOUCHER_KEY) || '{}');
+        return raw && typeof raw === 'object' ? raw : {};
+    } catch {
+        return {};
+    }
+}
+
+function luuKhoVoucherTaiKhoan(store) {
+    try {
+        localStorage.setItem(USER_VOUCHER_KEY, JSON.stringify(store));
+    } catch {}
+}
+
+function layDanhSachVoucherCuaTaiKhoan(user = docDuLieu('CurrentUser', null)) {
+    if (!user || !user.MaKH) return [];
+    const today = layNgayKinhDoanhHienTai();
+    const store = docKhoVoucherTaiKhoan();
+    const codes = Array.isArray(store[user.MaKH]?.[today]) ? store[user.MaKH][today] : [];
+    if (!codes.length) return [];
+    const activePromos = layDanhSachKhuyenMaiHieuLuc();
+    return codes
+        .map(code => activePromos.find(p => p.code === code))
+        .filter(p => p && !layThongTinSuatVoucher(p).exhausted);
+}
+
+function taiKhoanDaGiatVoucher(code, user = docDuLieu('CurrentUser', null)) {
+    const clean = String(code || '').trim().toUpperCase();
+    if (!clean) return false;
+    return layDanhSachVoucherCuaTaiKhoan(user).some(p => p.code === clean);
+}
+
+function luuVoucherChoTaiKhoan(code, user = docDuLieu('CurrentUser', null)) {
+    if (!user || !user.MaKH || !code) return;
+    const today = layNgayKinhDoanhHienTai();
+    const clean = String(code).trim().toUpperCase();
+    const store = docKhoVoucherTaiKhoan();
+    store[user.MaKH] ||= {};
+    const list = Array.isArray(store[user.MaKH][today]) ? store[user.MaKH][today] : [];
+    if (!list.includes(clean)) list.push(clean);
+    store[user.MaKH][today] = list;
+    luuKhoVoucherTaiKhoan(store);
+}
+
+function xoaVoucherKhoiTaiKhoan(code, user = docDuLieu('CurrentUser', null)) {
+    if (!user || !user.MaKH || !code) return;
+    const today = layNgayKinhDoanhHienTai();
+    const clean = String(code).trim().toUpperCase();
+    const store = docKhoVoucherTaiKhoan();
+    const list = Array.isArray(store[user.MaKH]?.[today]) ? store[user.MaKH][today] : [];
+    store[user.MaKH] ||= {};
+    store[user.MaKH][today] = list.filter(c => c !== clean);
+    luuKhoVoucherTaiKhoan(store);
+}
+
+function kiemTraQuyenDungVoucherTheoTaiKhoan(promoCode, user = docDuLieu('CurrentUser', null)) {
+    const clean = String(promoCode || '').trim().toUpperCase();
+    if (!clean) return;
+    const promo = layDanhSachKhuyenMaiHieuLuc().find(p => p.code === clean);
+    if (promo && Number(promo.dailyLimit || 0) > 0 && !taiKhoanDaGiatVoucher(clean, user)) {
+        throw new Error(`Tài khoản của bạn chưa giật voucher "${clean}". Hãy bấm "Giật ngay" trên thanh Flash Deal để nhận mã trước khi đặt.`);
+    }
+}
 
 function damBaoKhuyenMaiMacDinh() {
     try {
@@ -124,20 +199,28 @@ function capNhatThanhKhuyenMaiDangChon() {
     const bar = document.getElementById('active-promo-bar');
     const txt = document.getElementById('active-promo-text');
     if (!bar || !txt) return;
-    const p = window.maKhuyenMaiDangChon;
-    if (!p) {
-        bar.hidden = true;
-        return;
-    }
-    const q = layThongTinSuatVoucher(p);
-    if (q.exhausted) {
+    const user = docDuLieu('CurrentUser', null);
+    if (!user) {
         window.maKhuyenMaiDangChon = null;
         bar.hidden = true;
         return;
     }
+    const owned = layDanhSachVoucherCuaTaiKhoan(user);
+    if (!owned.length) {
+        window.maKhuyenMaiDangChon = null;
+        bar.hidden = true;
+        return;
+    }
+    let p = window.maKhuyenMaiDangChon && owned.find(x => x.code === window.maKhuyenMaiDangChon.code);
+    if (!p) {
+        p = owned[owned.length - 1];
+        window.maKhuyenMaiDangChon = p;
+    }
+    const q = layThongTinSuatVoucher(p);
     const roomName = timLoaiPhong(p.type)?.TenLoai || p.type;
     const quotaNote = q.limit > 0 ? ` · Còn ${q.remaining}/${q.limit} suất hôm nay` : '';
-    txt.textContent = `Đã giật voucher ${p.code} (giảm ${p.percent}% cho ${roomName}${quotaNote}). Đặt phòng ngay để chốt ưu đãi trước khi hết suất!`;
+    const extraNote = owned.length > 1 ? ` (tài khoản đang giữ ${owned.length} voucher)` : '';
+    txt.textContent = `Đã giật voucher ${p.code} (giảm ${p.percent}% cho ${roomName}${quotaNote})${extraNote}. Đặt phòng ngay để chốt ưu đãi trước khi hết suất!`;
     bar.hidden = false;
 }
 
@@ -157,6 +240,8 @@ function renderHeroPromotions() {
         return;
     }
 
+    const currentUser = docDuLieu('CurrentUser', null);
+    const isLoggedIn = Boolean(currentUser);
     let totalRemaining = 0;
     const cardsHtml = promos.map(p => {
         const roomName = timLoaiPhong(p.type)?.TenLoai || p.type;
@@ -167,7 +252,7 @@ function renderHeroPromotions() {
         const pctLeft = limit > 0 ? Math.max(0, Math.min(100, Math.round((remaining / limit) * 100))) : 100;
         const isSoldOut = remaining <= 0;
         const isLow = !isSoldOut && remaining <= 3;
-        const selected = !isSoldOut && window.maKhuyenMaiDangChon?.code === p.code;
+        const selected = isLoggedIn && !isSoldOut && taiKhoanDaGiatVoucher(p.code, currentUser);
         const quotaLabel = isSoldOut
             ? `Hết suất (0/${limit})`
             : isLow
@@ -325,17 +410,21 @@ function renderBookingPromoChips(maLoaiPhong) {
     if (!wrap || !promoInput) return;
 
     const currentCode = promoInput.value.trim().toUpperCase();
-    const promos = layDanhSachKhuyenMaiHieuLuc().filter(p => p.type === maLoaiPhong);
-    if (!promos.length) {
-        wrap.replaceChildren();
+    const user = docDuLieu('CurrentUser', null);
+    const ownedPromos = layDanhSachVoucherCuaTaiKhoan(user).filter(p => p.type === maLoaiPhong);
+    if (!ownedPromos.length) {
+        const hasFlash = layDanhSachKhuyenMaiHieuLuc().some(p => p.type === maLoaiPhong && !layThongTinSuatVoucher(p).exhausted);
+        wrap.innerHTML = hasFlash
+            ? '<span class="text-xs text-gray-500">Tài khoản chưa giật voucher cho hạng phòng này — bấm "Giật ngay" trên thanh Flash Deal để nhận giảm giá.</span>'
+            : '';
         return;
     }
-    wrap.innerHTML = promos.map(p => {
+    wrap.innerHTML = ownedPromos.map(p => {
         const q = layThongTinSuatVoucher(p);
         const quotaTxt = q.limit > 0 ? (q.exhausted ? ' · Hết suất' : ` · còn ${q.remaining}/${q.limit}`) : '';
         return `
         <button type="button" class="promo-chip ${currentCode === p.code && !q.exhausted ? 'is-active' : ''}" data-pick-booking-promo="${escapeHTML(p.code)}" ${q.exhausted ? 'disabled' : ''}>
-            ${escapeHTML(p.code)} (-${Number(p.percent)}%${escapeHTML(quotaTxt)})
+            Đã giật: ${escapeHTML(p.code)} (-${Number(p.percent)}%${escapeHTML(quotaTxt)})
         </button>`;
     }).join('');
 }
@@ -347,12 +436,11 @@ timNhieuPhongTrong = (type, a, b, n) => docDuLieu('Phong').filter(r => r.MaLoaiP
 const originalPrepareBooking = chuanBiDatPhong;
 chuanBiDatPhong = function (type) {
     const promoInput = document.getElementById('bk-promo');
+    const user = docDuLieu('CurrentUser', null);
     if (promoInput) {
-        if (window.maKhuyenMaiDangChon && window.maKhuyenMaiDangChon.type === type) {
-            promoInput.value = window.maKhuyenMaiDangChon.code;
-        } else {
-            promoInput.value = '';
-        }
+        const ownedForType = layDanhSachVoucherCuaTaiKhoan(user).filter(p => p.type === type);
+        const chosen = window.maKhuyenMaiDangChon && ownedForType.find(p => p.code === window.maKhuyenMaiDangChon.code);
+        promoInput.value = (chosen || ownedForType[0])?.code || '';
     }
     originalPrepareBooking(type);
     if (!docDuLieu('CurrentUser', null)) return;
@@ -383,6 +471,7 @@ capNhatTomTatDatPhong = function () {
     renderBookingPromoChips(type);
 
     try {
+        kiemTraQuyenDungVoucherTheoTaiKhoan(promoCode, docDuLieu('CurrentUser', null));
         const count = demPhongTrongKhoangNgay(type, start, end);
         const q = guestPms.quote({ type, start, end, count: qty, promo: promoCode });
         const roomType = timLoaiPhong(type);
@@ -433,6 +522,8 @@ xuLyDatPhong = async function (e) {
     const button = e.submitter;
     button.disabled = true;
     try {
+        const usedPromoCode = document.getElementById('bk-promo').value.trim().toUpperCase();
+        kiemTraQuyenDungVoucherTheoTaiKhoan(usedPromoCode, user);
         const ids = await guestWrite(() => guestPms.reserve(user, {
             customer: user.MaKH,
             type: document.getElementById('booking-room-id').value,
@@ -441,8 +532,14 @@ xuLyDatPhong = async function (e) {
             guests: document.getElementById('bk-guests').value,
             count: document.getElementById('bk-rooms').value,
             note: document.getElementById('bk-note').value,
-            promo: document.getElementById('bk-promo').value
+            promo: usedPromoCode
         }));
+        if (usedPromoCode) {
+            xoaVoucherKhoiTaiKhoan(usedPromoCode, user);
+            if (window.maKhuyenMaiDangChon?.code === usedPromoCode) {
+                window.maKhuyenMaiDangChon = null;
+            }
+        }
         dongModal('booking-modal');
         document.getElementById('booking-form').reset();
         document.getElementById('booking-summary').classList.add('hidden');
@@ -539,6 +636,52 @@ function hienThiHoaDonKhach(bid) {
     if (!dialog.open) dialog.showModal();
 }
 
+function thucHienGiatVoucher(code) {
+    const promo = layDanhSachKhuyenMaiHieuLuc().find(p => p.code === code);
+    if (!promo) return;
+    const q = layThongTinSuatVoucher(promo);
+    if (q.exhausted) {
+        hienThongBao(`Voucher ${promo.code} hôm nay đã hết suất!`, true);
+        renderHeroPromotions();
+        return;
+    }
+    const user = docDuLieu('CurrentUser', null);
+    if (!user) {
+        loaiPhongChoDangNhap = null;
+        window.maVoucherChoDangNhap = promo.code;
+        hienThongBao(`Vui lòng đăng nhập tài khoản để giật voucher ${promo.code} (-${promo.percent}%).`);
+        moModal('login-modal');
+        return;
+    }
+    window.maVoucherChoDangNhap = null;
+    luuVoucherChoTaiKhoan(promo.code, user);
+    window.maKhuyenMaiDangChon = promo;
+    boLocHangPhong = 'all';
+    document.querySelectorAll('[data-room-category]').forEach(tab => tab.setAttribute('aria-pressed', String(tab.dataset.roomCategory === 'all')));
+    capNhatThanhKhuyenMaiDangChon();
+    renderHeroPromotions();
+    renderRooms();
+    const leftMsg = q.limit > 0 ? ` — còn ${q.remaining}/${q.limit} suất hôm nay!` : '!';
+    hienThongBao(`Đã giật mã ${promo.code} (-${promo.percent}%) cho tài khoản ${user.HoTen}${leftMsg} Giá ưu đãi đã hiển thị ở hạng phòng tương ứng.`);
+    const card = document.querySelector(`[data-room-id="${promo.type}"]`) || document.getElementById('booking');
+    card?.scrollIntoView({ behavior: 'auto', block: 'center' });
+}
+
+function tiepTucGiatVoucherSauDangNhap() {
+    if (!window.maVoucherChoDangNhap) return;
+    const code = window.maVoucherChoDangNhap;
+    window.maVoucherChoDangNhap = null;
+    thucHienGiatVoucher(code);
+}
+
+function xoaTrangThaiVoucherKhiDangXuat() {
+    window.maVoucherChoDangNhap = null;
+    window.maKhuyenMaiDangChon = null;
+    capNhatThanhKhuyenMaiDangChon();
+    renderHeroPromotions();
+    renderRooms();
+}
+
 document.addEventListener('click', e => {
     if (e.target.closest('#btn-open-service-booking')) {
         moFormDatBanSpa();
@@ -547,26 +690,7 @@ document.addEventListener('click', e => {
 
     const promoBtn = e.target.closest('[data-select-promo]');
     if (promoBtn) {
-        const code = promoBtn.dataset.selectPromo;
-        const promo = layDanhSachKhuyenMaiHieuLuc().find(p => p.code === code);
-        if (promo) {
-            const q = layThongTinSuatVoucher(promo);
-            if (q.exhausted) {
-                hienThongBao(`Voucher ${promo.code} hôm nay đã hết suất!`, true);
-                renderHeroPromotions();
-                return;
-            }
-            window.maKhuyenMaiDangChon = promo;
-            boLocHangPhong = 'all';
-            document.querySelectorAll('[data-room-category]').forEach(tab => tab.setAttribute('aria-pressed', String(tab.dataset.roomCategory === 'all')));
-            capNhatThanhKhuyenMaiDangChon();
-            renderHeroPromotions();
-            renderRooms();
-            const leftMsg = q.limit > 0 ? ` — còn ${q.remaining}/${q.limit} suất hôm nay!` : '!';
-            hienThongBao(`Đã giật mã ${promo.code} (-${promo.percent}%)${leftMsg} Đặt phòng ngay để chốt ưu đãi.`);
-            const card = document.querySelector(`[data-room-id="${promo.type}"]`) || document.getElementById('booking');
-            card?.scrollIntoView({ behavior: 'auto', block: 'center' });
-        }
+        thucHienGiatVoucher(promoBtn.dataset.selectPromo);
         return;
     }
 
@@ -587,6 +711,10 @@ document.addEventListener('click', e => {
 
     const clearBtn = e.target.closest('#clear-active-promo');
     if (clearBtn) {
+        const user = docDuLieu('CurrentUser', null);
+        if (user && window.maKhuyenMaiDangChon?.code) {
+            xoaVoucherKhoiTaiKhoan(window.maKhuyenMaiDangChon.code, user);
+        }
         window.maKhuyenMaiDangChon = null;
         capNhatThanhKhuyenMaiDangChon();
         renderHeroPromotions();
@@ -632,8 +760,15 @@ window.addEventListener('DOMContentLoaded', () => {
     ['bk-promo', 'bk-rooms'].forEach(id => document.getElementById(id)?.addEventListener('input', capNhatTomTatDatPhong));
 });
 
+window.addEventListener('ssa-auth-change', () => {
+    capNhatThanhKhuyenMaiDangChon();
+    renderHeroPromotions();
+    renderRooms();
+});
+
 window.addEventListener('storage', e => {
-    if (['PhieuDatPhong', 'SSA_Workflows_v1', 'LoaiPhong', 'Phong'].includes(e.key)) {
+    if (['PhieuDatPhong', 'SSA_Workflows_v1', 'LoaiPhong', 'Phong', USER_VOUCHER_KEY].includes(e.key)) {
+        capNhatThanhKhuyenMaiDangChon();
         renderHeroPromotions();
         renderRooms();
         renderGuestServices();
