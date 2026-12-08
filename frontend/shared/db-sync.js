@@ -11,7 +11,8 @@
         'PhieuDatPhong',
         'SuCoKyThuat',
         'SSA_Workflows_v1',
-        'SSA_Reviews_v1'
+        'SSA_Reviews_v1',
+        'SSA_UserVouchers_v1'
     ]);
 
     const rawSetItem = Storage.prototype.setItem;

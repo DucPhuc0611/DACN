@@ -545,6 +545,7 @@ xuLyDatPhong = async function (e) {
         document.getElementById('booking-summary').classList.add('hidden');
         capNhatThanhKhuyenMaiDangChon();
         renderHeroPromotions();
+        if (typeof renderLichThang === 'function') renderLichThang();
         renderRooms();
         taiDuLieuProfile();
         hienThiXacNhanDatPhong(ids);
@@ -754,6 +755,7 @@ window.addEventListener('DOMContentLoaded', () => {
     capNhatDemNguocVoucher();
     setInterval(capNhatDemNguocVoucher, 1000);
     capNhatThanhKhuyenMaiDangChon();
+    if (typeof renderLichThang === 'function') renderLichThang();
     renderRooms();
     renderGuestServices();
     document.body.insertAdjacentHTML('beforeend', '<dialog id="guest-request-dialog" class="pms-modal"></dialog>');
@@ -770,6 +772,7 @@ window.addEventListener('storage', e => {
     if (['PhieuDatPhong', 'SSA_Workflows_v1', 'LoaiPhong', 'Phong', USER_VOUCHER_KEY].includes(e.key)) {
         capNhatThanhKhuyenMaiDangChon();
         renderHeroPromotions();
+        if (typeof renderLichThang === 'function') renderLichThang();
         renderRooms();
         renderGuestServices();
         taiDuLieuProfile();

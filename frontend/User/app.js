@@ -49,8 +49,8 @@ const DEFAULT_ROOM_TYPES = [
             'Máy sấy tóc Dyson'
         ],
         img: [
-            'https://images.unsplash.com/photo-1611892440504-42a792e24d32?auto=format&fit=crop&w=1600&q=80',
-            'https://images.unsplash.com/photo-1590490360182-c33d57733427?auto=format&fit=crop&w=1400&q=80'
+            'assets/room-king-1.jpg',
+            'assets/room-king-2.jpg'
         ]
     },
     {
@@ -77,8 +77,8 @@ const DEFAULT_ROOM_TYPES = [
             'Wi-Fi tốc độ cao'
         ],
         img: [
-            'https://images.unsplash.com/photo-1582719478250-c89cae4dc85b?auto=format&fit=crop&w=1600&q=80',
-            'https://images.unsplash.com/photo-1566665797739-1674de7a421a?auto=format&fit=crop&w=1400&q=80'
+            'assets/room-twin-1.jpg',
+            'assets/room-twin-2.jpg'
         ]
     },
     {
@@ -105,8 +105,8 @@ const DEFAULT_ROOM_TYPES = [
             'Két sắt an toàn cỡ lớn'
         ],
         img: [
-            'https://images.unsplash.com/photo-1631049307264-da0ec9d70304?auto=format&fit=crop&w=1600&q=80',
-            'https://images.unsplash.com/photo-1578683010236-d716f9a3f461?auto=format&fit=crop&w=1400&q=80'
+            'assets/room-suite-1.jpg',
+            'assets/room-suite-2.jpg'
         ]
     }
 ];
@@ -165,7 +165,11 @@ function dongBoDanhSachTheoKhoa(storageKey, defaults, idField) {
         if (storageKey === 'LoaiPhong') {
             if (!currentItem.Giuong) merged.Giuong = defaultItem.Giuong;
             if (!currentItem.MoTaChiTiet) merged.MoTaChiTiet = defaultItem.MoTaChiTiet;
+            const hasRemoteUnsplash = Array.isArray(currentItem.img)
+                ? currentItem.img.some(u => /images\.unsplash\.com/i.test(String(u)))
+                : /images\.unsplash\.com/i.test(String(currentItem.img || ''));
             if (typeof currentItem.img === 'string' && Array.isArray(defaultItem.img)) merged.img = defaultItem.img;
+            else if (hasRemoteUnsplash && Array.isArray(defaultItem.img)) merged.img = defaultItem.img;
         }
         return merged;
     });
@@ -283,6 +287,8 @@ function timNhieuPhongTrong(maLoaiPhong, checkIn, checkOut, count) {
 // ==========================================
 let loaiPhongChoDangNhap = null;
 let boLocHangPhong = 'all';
+let sapXepHangPhong = 'default';
+let chiHienPhongPhuHop = false;
 
 function hienThiTrangKhachHang() {
     const bookingEl = document.getElementById('booking');
@@ -315,11 +321,216 @@ function tiepTucDatPhongSauDangNhap() {
     chuanBiDatPhong(maLoaiPhong);
 }
 
-function ngayKeTiep(value) {
+function ngayKeTiep(value, offsetDays = 1) {
     if (!value) return '';
     const date = parseNgay(value);
-    date.setDate(date.getDate() + 1);
+    date.setDate(date.getDate() + offsetDays);
     return formatNgayISO(date);
+}
+
+function formatNgayViet(isoDate) {
+    const d = parseNgay(isoDate);
+    if (!d) return '';
+    const weekdays = ['CN', 'T2', 'T3', 'T4', 'T5', 'T6', 'T7'];
+    const dd = String(d.getDate()).padStart(2, '0');
+    const mm = String(d.getMonth() + 1).padStart(2, '0');
+    return `${weekdays[d.getDay()]}, ${dd}/${mm}/${d.getFullYear()}`;
+}
+
+function tinhKhoangCuoiTuan(minIso) {
+    const base = parseNgay(minIso);
+    if (!base) return { start: minIso, end: ngayKeTiep(minIso, 2) };
+    const dayOfWeek = base.getDay(); // 0=CN..5=T6, 6=T7
+    let deltaToFri = (5 - dayOfWeek + 7) % 7;
+    if (dayOfWeek === 6) deltaToFri = 0; // Nếu hôm nay là T7, chọn T7 -> T2 (2 đêm) hoặc T7 -> CN (1 đêm)
+    const start = ngayKeTiep(minIso, deltaToFri);
+    const nights = dayOfWeek === 6 ? 1 : 2;
+    return { start, end: ngayKeTiep(start, nights) };
+}
+
+let lichThangHienTai = { year: new Date().getFullYear(), month: new Date().getMonth() };
+let ngayDangChonBatDau = null;
+
+function capNhatTomTatLichLuuTru(search) {
+    const summaryEl = document.getElementById('stay-date-summary');
+    const checkInInput = document.getElementById('search-checkin');
+    const ciLabel = document.getElementById('cal-checkin-label');
+    const coLabel = document.getElementById('cal-checkout-label');
+    const ciCell = document.querySelector('[data-cal-slot="checkin"]');
+    const coCell = document.querySelector('[data-cal-slot="checkout"]');
+    if (!summaryEl || !checkInInput) return;
+
+    const minDate = checkInInput.dataset.min || checkInInput.min;
+
+    if (ngayDangChonBatDau) {
+        if (ciLabel) ciLabel.textContent = formatNgayViet(ngayDangChonBatDau);
+        if (coLabel) coLabel.textContent = 'Chọn trên lịch...';
+        ciCell?.classList.remove('is-active');
+        coCell?.classList.add('is-active');
+        summaryEl.innerHTML = `Đã chọn nhận phòng <strong>${escapeHTML(formatNgayViet(ngayDangChonBatDau))}</strong>. Hãy bấm ngày trả phòng trên lịch.`;
+    } else if (search && search.valid) {
+        if (ciLabel) ciLabel.textContent = formatNgayViet(search.start);
+        if (coLabel) coLabel.textContent = formatNgayViet(search.end);
+        ciCell?.classList.remove('is-active');
+        coCell?.classList.remove('is-active');
+        summaryEl.innerHTML = `Lưu trú <span class="stay-night-pill">${search.nights} đêm</span> · Bấm vào lịch để đổi ngày`;
+    } else {
+        if (ciLabel) ciLabel.textContent = '--/--/----';
+        if (coLabel) coLabel.textContent = '--/--/----';
+        summaryEl.textContent = 'Vui lòng chọn ngày nhận và ngày trả phòng trên lịch.';
+    }
+
+    const wk = tinhKhoangCuoiTuan(minDate);
+    const activePreset = (!ngayDangChonBatDau && search?.valid)
+        ? (search.start === minDate && search.nights === 1 ? '1n'
+            : search.start === minDate && search.nights === 2 ? '2n'
+                : (search.start === wk.start && search.end === wk.end ? 'weekend' : ''))
+        : '';
+    document.querySelectorAll('[data-stay-preset]').forEach(btn => {
+        btn.setAttribute('aria-pressed', String(btn.dataset.stayPreset === activePreset));
+    });
+}
+
+function demTongPhongTrongTheoNgay(isoDate) {
+    const nextIso = ngayKeTiep(isoDate, 1);
+    const roomTypes = docDuLieu('LoaiPhong').filter(roomType => {
+        const isSuite = roomType.MaLoaiPhong === 'LP_SUITE' || /suite/i.test(roomType.TenLoai || '');
+        return boLocHangPhong === 'all' || (boLocHangPhong === 'suite') === isSuite;
+    });
+    let available = 0;
+    let totalReady = 0;
+    for (const rt of roomTypes) {
+        available += demPhongTrongKhoangNgay(rt.MaLoaiPhong, isoDate, nextIso);
+        totalReady += demPhongSanSang(rt.MaLoaiPhong);
+    }
+    return { available, totalReady };
+}
+
+function renderLichThang() {
+    const grid = document.getElementById('cal-days-grid');
+    const title = document.getElementById('cal-month-title');
+    const prevBtn = document.getElementById('cal-prev-month');
+    const nextBtn = document.getElementById('cal-next-month');
+    const checkIn = document.getElementById('search-checkin');
+    const checkOut = document.getElementById('search-checkout');
+    if (!grid || !title || !checkIn || !checkOut) return;
+
+    const minDate = checkIn.dataset.min || checkIn.min || formatNgayISO(new Date());
+    const minObj = parseNgay(minDate) || new Date();
+    const minMonthKey = minObj.getFullYear() * 12 + minObj.getMonth();
+    const maxMonthKey = minMonthKey + 12;
+    let curMonthKey = lichThangHienTai.year * 12 + lichThangHienTai.month;
+    if (curMonthKey < minMonthKey) {
+        lichThangHienTai = { year: minObj.getFullYear(), month: minObj.getMonth() };
+        curMonthKey = minMonthKey;
+    } else if (curMonthKey > maxMonthKey) {
+        const maxY = Math.floor(maxMonthKey / 12);
+        const maxM = maxMonthKey % 12;
+        lichThangHienTai = { year: maxY, month: maxM };
+        curMonthKey = maxMonthKey;
+    }
+
+    const { year, month } = lichThangHienTai;
+    title.textContent = `Tháng ${month + 1}, ${year}`;
+    if (prevBtn) prevBtn.disabled = curMonthKey <= minMonthKey;
+    if (nextBtn) nextBtn.disabled = curMonthKey >= maxMonthKey;
+
+    const activeStart = ngayDangChonBatDau || checkIn.value;
+    const activeEnd = ngayDangChonBatDau ? '' : checkOut.value;
+
+    const firstDay = new Date(year, month, 1);
+    const startOffset = (firstDay.getDay() + 6) % 7; // Monday = 0 ... Sunday = 6
+    const daysInMonth = new Date(year, month + 1, 0).getDate();
+
+    const cells = [];
+    for (let i = 0; i < startOffset; i++) {
+        cells.push('<span class="cal-day-empty" aria-hidden="true"></span>');
+    }
+    for (let day = 1; day <= daysInMonth; day++) {
+        const iso = `${year}-${String(month + 1).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+        const isDisabled = iso < minDate;
+        const isToday = iso === minDate;
+        const isStart = Boolean(activeStart && iso === activeStart);
+        const isEnd = Boolean(activeEnd && iso === activeEnd);
+        const isInRange = Boolean(activeStart && activeEnd && iso > activeStart && iso < activeEnd);
+        let isFull = false;
+        let isLowAvail = false;
+        let availNote = '';
+        if (!isDisabled) {
+            const stats = demTongPhongTrongTheoNgay(iso);
+            isFull = stats.available === 0;
+            isLowAvail = !isFull && stats.totalReady > 0 && stats.available <= Math.min(3, Math.max(1, Math.ceil(stats.totalReady * 0.25)));
+            availNote = isFull
+                ? 'Hết phòng trống đêm này (vẫn chọn được làm ngày trả phòng)'
+                : (isLowAvail ? `Chỉ còn ${stats.available} phòng trống` : `Còn ${stats.available} phòng trống`);
+        }
+        const classes = [
+            'cal-day-btn',
+            isDisabled ? 'is-disabled' : '',
+            isToday ? 'is-today' : '',
+            isFull ? 'is-full' : '',
+            isLowAvail ? 'is-low-avail' : '',
+            isStart ? 'is-start' : '',
+            isEnd ? 'is-end' : '',
+            isInRange ? 'is-in-range' : '',
+            (ngayDangChonBatDau && isStart) ? 'is-picking' : ''
+        ].filter(Boolean).join(' ');
+        const ariaLabel = `${formatNgayViet(iso)}${availNote ? ' · ' + availNote : ''}${isStart ? ' (Nhận phòng)' : ''}${isEnd ? ' (Trả phòng)' : ''}`;
+        const dotHtml = (!isDisabled && (isFull || isLowAvail)) ? '<span class="cal-day-dot" aria-hidden="true"></span>' : '';
+        cells.push(`<button type="button" class="${classes}" data-cal-date="${iso}" ${isDisabled ? 'disabled' : ''} title="${escapeHTML(availNote)}" aria-label="${escapeHTML(ariaLabel)}" aria-pressed="${isStart || isEnd}"><span class="cal-day-num">${day}</span>${dotHtml}</button>`);
+    }
+    grid.innerHTML = cells.join('');
+}
+
+function chonNgayTrenLich(isoDate) {
+    const checkIn = document.getElementById('search-checkin');
+    const checkOut = document.getElementById('search-checkout');
+    if (!checkIn || !checkOut || !isoDate) return;
+    const minDate = checkIn.dataset.min || checkIn.min;
+    if (isoDate < minDate) return;
+
+    if (!ngayDangChonBatDau) {
+        ngayDangChonBatDau = isoDate;
+        renderLichThang();
+        capNhatTomTatLichLuuTru(layTieuChiTimPhong());
+        return;
+    }
+
+    if (isoDate <= ngayDangChonBatDau) {
+        ngayDangChonBatDau = isoDate;
+        renderLichThang();
+        capNhatTomTatLichLuuTru(layTieuChiTimPhong());
+        return;
+    }
+
+    checkIn.value = ngayDangChonBatDau;
+    checkOut.value = isoDate;
+    ngayDangChonBatDau = null;
+    renderLichThang();
+    renderRooms();
+}
+
+function apDungLichNhanh(preset) {
+    const checkIn = document.getElementById('search-checkin');
+    const checkOut = document.getElementById('search-checkout');
+    if (!checkIn || !checkOut) return;
+    const minDate = checkIn.dataset.min || checkIn.min || formatNgayISO(new Date());
+    ngayDangChonBatDau = null;
+    if (preset === '1n') {
+        checkIn.value = minDate;
+        checkOut.value = ngayKeTiep(minDate, 1);
+    } else if (preset === '2n') {
+        checkIn.value = minDate;
+        checkOut.value = ngayKeTiep(minDate, 2);
+    } else if (preset === 'weekend') {
+        const wk = tinhKhoangCuoiTuan(minDate);
+        checkIn.value = wk.start;
+        checkOut.value = wk.end;
+    }
+    const startObj = parseNgay(checkIn.value);
+    if (startObj) lichThangHienTai = { year: startObj.getFullYear(), month: startObj.getMonth() };
+    renderLichThang();
+    renderRooms();
 }
 
 function khoiTaoTimPhong() {
@@ -329,17 +540,33 @@ function khoiTaoTimPhong() {
     const checkIn = document.getElementById('search-checkin');
     const checkOut = document.getElementById('search-checkout');
     checkIn.min = start;
+    checkIn.dataset.min = start;
     checkIn.value = start;
     checkOut.min = ngayKeTiep(start);
+    checkOut.dataset.min = ngayKeTiep(start);
     checkOut.value = ngayKeTiep(start);
 
-    checkIn.addEventListener('change', () => {
-        checkOut.min = ngayKeTiep(checkIn.value);
-        if (checkOut.value <= checkIn.value) checkOut.value = checkOut.min;
-        renderRooms();
+    const startObj = parseNgay(start) || new Date();
+    lichThangHienTai = { year: startObj.getFullYear(), month: startObj.getMonth() };
+    renderLichThang();
+
+    document.getElementById('cal-prev-month')?.addEventListener('click', () => {
+        const d = new Date(lichThangHienTai.year, lichThangHienTai.month - 1, 1);
+        lichThangHienTai = { year: d.getFullYear(), month: d.getMonth() };
+        renderLichThang();
     });
-    ['search-checkout', 'search-rooms', 'search-adults', 'search-children'].forEach(id => {
-        document.getElementById(id).addEventListener('change', renderRooms);
+    document.getElementById('cal-next-month')?.addEventListener('click', () => {
+        const d = new Date(lichThangHienTai.year, lichThangHienTai.month + 1, 1);
+        lichThangHienTai = { year: d.getFullYear(), month: d.getMonth() };
+        renderLichThang();
+    });
+    document.getElementById('cal-days-grid')?.addEventListener('click', event => {
+        const dayBtn = event.target.closest('[data-cal-date]');
+        if (!dayBtn || dayBtn.disabled) return;
+        chonNgayTrenLich(dayBtn.dataset.calDate);
+    });
+    ['search-rooms', 'search-adults', 'search-children'].forEach(id => {
+        document.getElementById(id)?.addEventListener('change', renderRooms);
     });
     document.querySelectorAll('[data-step-target]').forEach(btn => {
         btn.addEventListener('click', () => {
@@ -354,14 +581,36 @@ function khoiTaoTimPhong() {
     });
     document.getElementById('stay-search').addEventListener('submit', event => {
         event.preventDefault();
+        if (ngayDangChonBatDau) {
+            checkIn.value = ngayDangChonBatDau;
+            checkOut.value = ngayKeTiep(ngayDangChonBatDau, 1);
+            ngayDangChonBatDau = null;
+            renderLichThang();
+        }
         renderRooms();
-        document.getElementById('room-list-container').scrollIntoView({ behavior: 'auto', block: 'start' });
+        if (window.innerWidth <= 960) {
+            document.getElementById('room-list-container').scrollIntoView({ behavior: 'auto', block: 'start' });
+        }
     });
     document.querySelector('.room-category-tabs').addEventListener('click', event => {
         const button = event.target.closest('[data-room-category]');
         if (!button) return;
         boLocHangPhong = button.dataset.roomCategory;
         document.querySelectorAll('[data-room-category]').forEach(tab => tab.setAttribute('aria-pressed', String(tab === button)));
+        renderLichThang();
+        renderRooms();
+    });
+    document.querySelector('.stay-quick-presets')?.addEventListener('click', event => {
+        const presetBtn = event.target.closest('[data-stay-preset]');
+        if (!presetBtn) return;
+        apDungLichNhanh(presetBtn.dataset.stayPreset);
+    });
+    document.getElementById('filter-only-eligible')?.addEventListener('change', event => {
+        chiHienPhongPhuHop = Boolean(event.target.checked);
+        renderRooms();
+    });
+    document.getElementById('room-sort-select')?.addEventListener('change', event => {
+        sapXepHangPhong = event.target.value || 'default';
         renderRooms();
     });
     document.getElementById('room-list-container').addEventListener('click', event => {
@@ -373,13 +622,14 @@ function khoiTaoTimPhong() {
 }
 
 function layTieuChiTimPhong() {
-    const start = document.getElementById('search-checkin').value;
+    const checkInEl = document.getElementById('search-checkin');
+    const start = checkInEl.value;
     const end = document.getElementById('search-checkout').value;
     const rooms = Number(document.getElementById('search-rooms').value);
     const adults = Number(document.getElementById('search-adults').value);
     const children = Number(document.getElementById('search-children').value);
     const nights = tinhSoDem(start, end);
-    const minDate = document.getElementById('search-checkin').min;
+    const minDate = checkInEl.dataset.min || checkInEl.min;
     const valid = Boolean(start && end && start >= minDate && nights > 0 && rooms >= 1 && rooms <= 5 && adults >= 1 && adults <= 6 && children >= 0 && children <= 5);
     return { start, end, rooms, adults, children, nights, valid };
 }
@@ -405,47 +655,77 @@ function renderRooms() {
     if (!container) return;
 
     const search = layTieuChiTimPhong();
+    capNhatTomTatLichLuuTru(search);
     const feedback = document.getElementById('search-feedback');
     if (!search.valid) {
         feedback.textContent = 'Vui lòng chọn ngày trả sau ngày nhận và số phòng, số khách hợp lệ.';
         container.replaceChildren();
         return;
     }
-    const roomTypes = docDuLieu('LoaiPhong').filter(roomType => {
-        const isSuite = roomType.MaLoaiPhong === 'LP_SUITE' || /suite/i.test(roomType.TenLoai || '');
-        return boLocHangPhong === 'all' || (boLocHangPhong === 'suite') === isSuite;
-    });
     const totalGuests = search.adults + search.children;
-    feedback.textContent = `${roomTypes.length} hạng phòng · ${search.nights} đêm · ${search.rooms} phòng · ${totalGuests} khách/phòng`;
-    if (!roomTypes.length) {
-        container.innerHTML = '<p class="room-empty-message">Chưa có hạng phòng phù hợp trong nhóm này. Vui lòng chọn nhóm khác.</p>';
+    let items = docDuLieu('LoaiPhong')
+        .filter(roomType => {
+            const isSuite = roomType.MaLoaiPhong === 'LP_SUITE' || /suite/i.test(roomType.TenLoai || '');
+            return boLocHangPhong === 'all' || (boLocHangPhong === 'suite') === isSuite;
+        })
+        .map((roomType, index) => {
+            const availableCount = demPhongTrongKhoangNgay(roomType.MaLoaiPhong, search.start, search.end);
+            const cap = Number(roomType.SucChua || 2);
+            const overCapacity = totalGuests > cap;
+            const notEnoughRooms = availableCount < search.rooms;
+            const disabled = overCapacity || notEnoughRooms;
+            const baseRate = Number(roomType.GiaTieuChuan || 0);
+            const promo = layUuDaiChoHangPhong(roomType.MaLoaiPhong, search.start, search.end);
+            const effectiveRate = promo ? Math.round(baseRate * (1 - Number(promo.percent) / 100) * 100) / 100 : baseRate;
+            const totalEstimate = Math.round(effectiveRate * search.nights * search.rooms * 100) / 100;
+            return { roomType, index, availableCount, cap, overCapacity, notEnoughRooms, disabled, baseRate, promo, effectiveRate, totalEstimate };
+        });
+
+    const totalBeforeEligible = items.length;
+    if (chiHienPhongPhuHop) {
+        items = items.filter(item => !item.disabled);
+    }
+
+    if (sapXepHangPhong === 'price-asc') {
+        items.sort((a, b) => a.effectiveRate - b.effectiveRate || a.index - b.index);
+    } else if (sapXepHangPhong === 'price-desc') {
+        items.sort((a, b) => b.effectiveRate - a.effectiveRate || a.index - b.index);
+    } else if (sapXepHangPhong === 'avail-desc') {
+        items.sort((a, b) => b.availableCount - a.availableCount || a.index - b.index);
+    }
+
+    const filterSuffix = chiHienPhongPhuHop ? ` (lọc từ ${totalBeforeEligible} hạng)` : '';
+    feedback.textContent = `Hiển thị ${items.length} hạng phòng${filterSuffix} · ${search.nights} đêm · ${search.rooms} phòng · ${totalGuests} khách/phòng`;
+
+    if (!items.length) {
+        container.innerHTML = chiHienPhongPhuHop
+            ? '<p class="room-empty-message">Không có hạng phòng nào đủ sức chứa hoặc đủ số phòng trống cho tiêu chí hiện tại. Bạn có thể tăng số phòng, giảm số khách/phòng hoặc bỏ chọn "Chỉ hiện phòng phù hợp".</p>'
+            : '<p class="room-empty-message">Chưa có hạng phòng phù hợp trong nhóm này. Vui lòng chọn nhóm khác.</p>';
         return;
     }
-    container.innerHTML = roomTypes.map(roomType => {
-        const availableCount = demPhongTrongKhoangNgay(roomType.MaLoaiPhong, search.start, search.end);
-        const cap = Number(roomType.SucChua || 2);
-        const overCapacity = totalGuests > cap;
-        const notEnoughRooms = availableCount < search.rooms;
-        const disabled = overCapacity || notEnoughRooms;
+
+    container.innerHTML = items.map(({ roomType, availableCount, cap, overCapacity, notEnoughRooms, disabled, baseRate, promo, effectiveRate, totalEstimate }) => {
         const amenities = Array.isArray(roomType.TienNghi) ? roomType.TienNghi.slice(0, 4) : [];
         const maLoaiPhong = escapeHTML(roomType.MaLoaiPhong);
-        const baseRate = Number(roomType.GiaTieuChuan || 0);
-        const promo = layUuDaiChoHangPhong(roomType.MaLoaiPhong, search.start, search.end);
-        const effectiveRate = promo ? Math.round(baseRate * (1 - Number(promo.percent) / 100) * 100) / 100 : baseRate;
-        const totalEstimate = Math.round(effectiveRate * search.nights * search.rooms * 100) / 100;
+        const photos = Array.isArray(roomType.img) ? roomType.img : String(roomType.img || '').split(',').map(s => s.trim()).filter(Boolean);
+        const photoCount = Math.max(1, photos.length);
+        const isLowAvail = availableCount > 0 && availableCount <= 2;
+        const availClass = availableCount === 0 ? 'is-soldout' : (isLowAvail ? 'is-low' : '');
+        const availText = availableCount === 0
+            ? 'Hết phòng ngày này'
+            : (isLowAvail ? `Chỉ còn ${availableCount} phòng trống!` : `Còn ${availableCount} phòng trống`);
 
         let statusReason = '';
-        if (overCapacity) statusReason = `Phòng chứa tối đa ${cap} khách/phòng.`;
-        else if (notEnoughRooms) statusReason = availableCount ? `Chỉ còn ${availableCount} phòng trống ngày này.` : 'Hết phòng trong khoảng ngày đã chọn.';
+        if (overCapacity) statusReason = `Phòng chứa tối đa ${cap} khách/phòng (hiện chọn ${totalGuests} khách).`;
+        else if (notEnoughRooms) statusReason = availableCount ? `Chỉ còn ${availableCount} phòng trống trong khoảng ngày này.` : 'Hết phòng trong khoảng ngày đã chọn.';
 
         return `
-        <article class="booking-room-card" data-room-id="${maLoaiPhong}">
-            <div class="booking-room-photo">
-                <img src="${escapeHTML(layAnhChinhPhong(roomType))}" alt="${escapeHTML(roomType.TenLoai)}" loading="lazy">
-                <span class="room-avail-tag ${availableCount === 0 ? 'is-soldout' : ''}">
-                    ${availableCount > 0 ? `Còn ${availableCount} phòng trống` : 'Hết phòng ngày này'}
-                </span>
-            </div>
+        <article class="booking-room-card ${disabled ? 'is-unavailable' : ''}" data-room-id="${maLoaiPhong}">
+            <button type="button" class="booking-room-photo" data-room-detail="${maLoaiPhong}" aria-label="Xem ảnh và chi tiết ${escapeHTML(roomType.TenLoai)}">
+                <img src="${escapeHTML(layAnhChinhPhong(roomType))}" alt="${escapeHTML(roomType.TenLoai)}" onerror="this.onerror=null;this.src='assets/hotel-hero.webp';">
+                <span class="room-avail-tag ${availClass}">${availText}</span>
+                <span class="room-photo-count">${photoCount} ảnh · Xem chi tiết</span>
+            </button>
             <div class="booking-room-content">
                 <div class="room-meta-line">
                     <span>${escapeHTML(roomType.DienTich || '34 m²')}</span>
@@ -468,7 +748,7 @@ function renderRooms() {
                     <strong>${formatTien(effectiveRate)}</strong>
                     <small>/ đêm</small>
                 </div>
-                <p class="rate-stay-total">Tạm tính ${search.nights} đêm (${search.rooms} phòng): <strong>${formatTien(totalEstimate)}</strong></p>
+                <p class="rate-stay-total">Tạm tính ${search.nights} đêm · ${search.rooms} phòng: <strong>${formatTien(totalEstimate)}</strong></p>
                 ${statusReason ? `<p class="rate-warning">${escapeHTML(statusReason)}</p>` : ''}
                 <button type="button" data-book-room="${maLoaiPhong}" ${disabled ? 'disabled' : ''}>${disabled ? 'Chưa phù hợp' : 'Đặt phòng ngay'}</button>
                 <span class="rate-note">Thanh toán tại quầy lễ tân · Miễn phí hủy trước 24 giờ.</span>

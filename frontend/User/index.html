@@ -7,7 +7,7 @@
     <meta name="description" content="Đặt phòng trực tiếp tại SSA Hotel Quận 1, TP. Hồ Chí Minh. Xem phòng trống theo ngày, áp dụng ưu đãi trực tuyến và thanh toán khi nhận phòng.">
     <meta name="theme-color" content="#1f332b">
     <link rel="preload" as="image" href="assets/hotel-hero.webp" fetchpriority="high">
-    <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&family=Playfair+Display:ital,wght@0,500;0,600;1,400&display=swap" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700;800&family=Lora:ital,wght@0,500;0,600;0,700;1,400&display=swap" rel="stylesheet">
     <script src="https://cdn.tailwindcss.com"></script>
     <script>
         tailwind.config = {
@@ -15,7 +15,7 @@
                 extend: {
                     fontFamily: {
                         sans: ['"Be Vietnam Pro"', 'system-ui', 'sans-serif'],
-                        serif: ['"Playfair Display"', 'Georgia', 'serif']
+                        serif: ['"Lora"', 'Georgia', 'serif']
                     },
                     colors: {
                         gold: '#8b6d43',
@@ -116,57 +116,113 @@
             </div>
         </div>
 
-        <form id="stay-search" class="stay-search" aria-label="Tìm hạng phòng theo ngày lưu trú">
-            <div class="stay-field">
-                <label for="search-checkin">Ngày nhận phòng</label>
-                <input id="search-checkin" type="date" required>
-            </div>
-            <div class="stay-field">
-                <label for="search-checkout">Ngày trả phòng</label>
-                <input id="search-checkout" type="date" required>
-            </div>
-            <div class="stay-field stay-field-stepper">
-                <label for="search-rooms">Số phòng</label>
-                <div class="stepper-control">
-                    <button type="button" class="stepper-btn" data-step-target="search-rooms" data-step="-1" aria-label="Giảm số phòng">−</button>
-                    <input id="search-rooms" type="number" min="1" max="5" value="1" required>
-                    <button type="button" class="stepper-btn" data-step-target="search-rooms" data-step="1" aria-label="Tăng số phòng">+</button>
-                </div>
-            </div>
-            <div class="stay-field stay-field-stepper">
-                <label for="search-adults">Người lớn / phòng</label>
-                <div class="stepper-control">
-                    <button type="button" class="stepper-btn" data-step-target="search-adults" data-step="-1" aria-label="Giảm số người lớn">−</button>
-                    <input id="search-adults" type="number" min="1" max="6" value="2" required>
-                    <button type="button" class="stepper-btn" data-step-target="search-adults" data-step="1" aria-label="Tăng số người lớn">+</button>
-                </div>
-            </div>
-            <div class="stay-field stay-field-stepper">
-                <label for="search-children">Trẻ em / phòng</label>
-                <div class="stepper-control">
-                    <button type="button" class="stepper-btn" data-step-target="search-children" data-step="-1" aria-label="Giảm số trẻ em">−</button>
-                    <input id="search-children" type="number" min="0" max="5" value="0" required>
-                    <button type="button" class="stepper-btn" data-step-target="search-children" data-step="1" aria-label="Tăng số trẻ em">+</button>
-                </div>
-            </div>
-            <button class="stay-search-submit" type="submit">Kiểm tra phòng</button>
-        </form>
+        <div class="booking-split-layout">
+            <div class="booking-calendar-aside" role="complementary" aria-label="Lịch chọn ngày và tiêu chí tìm phòng">
+                <form id="stay-search" class="stay-calendar-card" aria-label="Tìm hạng phòng theo ngày lưu trú">
+                    <input id="search-checkin" type="hidden" required>
+                    <input id="search-checkout" type="hidden" required>
 
-        <div id="active-promo-bar" class="active-promo-bar" hidden>
-            <p id="active-promo-text"></p>
-            <button type="button" id="clear-active-promo">Bỏ mã này</button>
+                    <div class="cal-selected-box">
+                        <div class="cal-selected-cell" data-cal-slot="checkin">
+                            <span>Nhận phòng</span>
+                            <strong id="cal-checkin-label">--/--/----</strong>
+                        </div>
+                        <div class="cal-selected-arrow" aria-hidden="true">→</div>
+                        <div class="cal-selected-cell" data-cal-slot="checkout">
+                            <span>Trả phòng</span>
+                            <strong id="cal-checkout-label">--/--/----</strong>
+                        </div>
+                    </div>
+
+                    <div class="cal-widget">
+                        <div class="cal-header">
+                            <button type="button" id="cal-prev-month" class="cal-nav-btn" aria-label="Tháng trước">‹</button>
+                            <strong id="cal-month-title" aria-live="polite">Tháng --, ----</strong>
+                            <button type="button" id="cal-next-month" class="cal-nav-btn" aria-label="Tháng sau">›</button>
+                        </div>
+                        <div class="cal-weekdays" aria-hidden="true">
+                            <span>T2</span><span>T3</span><span>T4</span><span>T5</span><span>T6</span><span>T7</span><span>CN</span>
+                        </div>
+                        <div id="cal-days-grid" class="cal-days-grid" role="grid" aria-label="Chọn ngày nhận và trả phòng"></div>
+                        <div class="cal-legend" aria-hidden="true">
+                            <span><i class="cal-dot is-selected"></i>Đã chọn</span>
+                            <span><i class="cal-dot is-low"></i>Còn ít phòng</span>
+                            <span><i class="cal-dot is-full"></i>Kín phòng</span>
+                        </div>
+                        <p id="stay-date-summary" class="stay-date-summary" aria-live="polite"></p>
+                    </div>
+
+                    <div class="stay-quick-presets" role="group" aria-label="Chọn nhanh số đêm">
+                        <span>Chọn nhanh:</span>
+                        <button type="button" class="stay-preset-btn" data-stay-preset="1n" aria-pressed="true">1 đêm</button>
+                        <button type="button" class="stay-preset-btn" data-stay-preset="2n" aria-pressed="false">2 đêm</button>
+                        <button type="button" class="stay-preset-btn" data-stay-preset="weekend" aria-pressed="false">Cuối tuần</button>
+                    </div>
+
+                    <div class="cal-steppers">
+                        <div class="cal-stepper-row">
+                            <label for="search-rooms">Số phòng</label>
+                            <div class="stepper-control">
+                                <button type="button" class="stepper-btn" data-step-target="search-rooms" data-step="-1" aria-label="Giảm số phòng">−</button>
+                                <input id="search-rooms" type="number" min="1" max="5" value="1" required>
+                                <button type="button" class="stepper-btn" data-step-target="search-rooms" data-step="1" aria-label="Tăng số phòng">+</button>
+                            </div>
+                        </div>
+                        <div class="cal-stepper-row">
+                            <label for="search-adults">Người lớn / phòng</label>
+                            <div class="stepper-control">
+                                <button type="button" class="stepper-btn" data-step-target="search-adults" data-step="-1" aria-label="Giảm số người lớn">−</button>
+                                <input id="search-adults" type="number" min="1" max="6" value="2" required>
+                                <button type="button" class="stepper-btn" data-step-target="search-adults" data-step="1" aria-label="Tăng số người lớn">+</button>
+                            </div>
+                        </div>
+                        <div class="cal-stepper-row">
+                            <label for="search-children">Trẻ em / phòng</label>
+                            <div class="stepper-control">
+                                <button type="button" class="stepper-btn" data-step-target="search-children" data-step="-1" aria-label="Giảm số trẻ em">−</button>
+                                <input id="search-children" type="number" min="0" max="5" value="0" required>
+                                <button type="button" class="stepper-btn" data-step-target="search-children" data-step="1" aria-label="Tăng số trẻ em">+</button>
+                            </div>
+                        </div>
+                    </div>
+
+                    <button class="stay-search-submit" type="submit">Kiểm tra phòng trống</button>
+                </form>
+            </div>
+
+            <div class="booking-results-column">
+                <div id="active-promo-bar" class="active-promo-bar" hidden>
+                    <p id="active-promo-text"></p>
+                    <button type="button" id="clear-active-promo">Bỏ mã này</button>
+                </div>
+
+                <div class="booking-toolbar">
+                    <div class="room-category-tabs" role="group" aria-label="Lọc hạng phòng">
+                        <button type="button" data-room-category="all" aria-pressed="true">Tất cả hạng phòng</button>
+                        <button type="button" data-room-category="room" aria-pressed="false">Phòng tiêu chuẩn &amp; cao cấp</button>
+                        <button type="button" data-room-category="suite" aria-pressed="false">Hạng Suite</button>
+                    </div>
+                    <div class="booking-toolbar-controls">
+                        <label class="toolbar-check">
+                            <input id="filter-only-eligible" type="checkbox">
+                            <span>Chỉ hiện phòng phù hợp</span>
+                        </label>
+                        <label class="toolbar-sort">
+                            <span>Sắp xếp:</span>
+                            <select id="room-sort-select" aria-label="Sắp xếp hạng phòng">
+                                <option value="default">Mặc định</option>
+                                <option value="price-asc">Giá thấp → cao</option>
+                                <option value="price-desc">Giá cao → thấp</option>
+                                <option value="avail-desc">Nhiều phòng trống nhất</option>
+                            </select>
+                        </label>
+                    </div>
+                </div>
+                <p id="search-feedback" class="search-feedback" role="status" aria-live="polite"></p>
+
+                <div id="room-list-container" class="booking-room-list"></div>
+            </div>
         </div>
-
-        <div class="booking-toolbar">
-            <div class="room-category-tabs" role="group" aria-label="Lọc hạng phòng">
-                <button type="button" data-room-category="all" aria-pressed="true">Tất cả hạng phòng</button>
-                <button type="button" data-room-category="room" aria-pressed="false">Phòng tiêu chuẩn &amp; cao cấp</button>
-                <button type="button" data-room-category="suite" aria-pressed="false">Hạng Suite</button>
-            </div>
-            <p id="search-feedback" class="search-feedback" role="status" aria-live="polite"></p>
-        </div>
-
-        <div id="room-list-container" class="booking-room-list"></div>
     </main>
 
     <section id="services-dining" class="services-section" aria-labelledby="services-dining-title">

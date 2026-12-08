@@ -18,7 +18,8 @@ const ALLOWED_KEYS = new Set([
     'PhieuDatPhong',
     'SuCoKyThuat',
     'SSA_Workflows_v1',
-    'SSA_Reviews_v1'
+    'SSA_Reviews_v1',
+    'SSA_UserVouchers_v1'
 ]);
 
 const todayStr = () => {
@@ -101,6 +102,8 @@ const SEED_DATA = () => ({
                 start: '2026-01-01',
                 end: '2027-12-31',
                 percent: 15,
+                dailyLimit: 10,
+                usedByDate: {},
                 status: 'Đã duyệt',
                 createdBy: 'truongca',
                 approvedBy: 'NV01'
@@ -114,6 +117,8 @@ const SEED_DATA = () => ({
                 start: '2026-01-01',
                 end: '2027-12-31',
                 percent: 10,
+                dailyLimit: 8,
+                usedByDate: {},
                 status: 'Đã duyệt',
                 createdBy: 'truongca',
                 approvedBy: 'NV01'
@@ -127,6 +132,8 @@ const SEED_DATA = () => ({
                 start: '2026-01-01',
                 end: '2027-12-31',
                 percent: 12,
+                dailyLimit: 5,
+                usedByDate: {},
                 status: 'Đã duyệt',
                 createdBy: 'truongca',
                 approvedBy: 'NV01'
