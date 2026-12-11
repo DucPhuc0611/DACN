@@ -5,24 +5,8 @@ const ROOM_READY = 'Sẵn Sàng Đón Khách';
 const BOOKING_ACTIVE_STATUSES = ['Chờ nhận phòng', 'Đã nhận phòng'];
 const ONE_DAY = 24 * 60 * 60 * 1000;
 
-const DEFAULT_CUSTOMERS = [
-    {
-        MaKH: 'KH01',
-        username: 'phuc',
-        password: '123',
-        HoTen: 'Hoàng Gia Đức Phúc',
-        SDT: '0901234567',
-        Email: 'phuc@hutech.edu.vn'
-    },
-    {
-        MaKH: 'KH02',
-        username: 'long',
-        password: '123',
-        HoTen: 'Đặng Ngọc Kim Long',
-        SDT: '0971616851',
-        Email: 'q8.kimlong@gmail.com'
-    }
-];
+// Không lưu mật khẩu trong mã nguồn frontend — xác thực được thực hiện tại máy chủ (/api/auth/*)
+const DEFAULT_CUSTOMERS = [];
 
 const DEFAULT_ROOM_TYPES = [
     {
@@ -819,37 +803,53 @@ function checkLoginStatus() {
     window.dispatchEvent(new Event('ssa-auth-change'));
 }
 
-function xuLyDangNhap(e) {
+function hienLoiDangNhap(message) {
+    const el = document.getElementById('login-error');
+    if (!el) return;
+    el.innerText = message;
+    el.classList.remove('hidden');
+}
+
+async function xuLyDangNhap(e) {
     e.preventDefault();
 
     const username = document.getElementById('login-username').value.trim().toLowerCase();
     const password = document.getElementById('login-password').value;
-    const users = docDuLieu('KhachHang');
-    const user = users.find(item => String(item.username || '').toLowerCase() === username && item.password === password);
+    const submitBtn = e.submitter || e.target.querySelector('button[type=submit]');
+    document.getElementById('login-error')?.classList.add('hidden');
 
-    if (!user) {
-        document.getElementById('login-error')?.classList.remove('hidden');
+    if (!window.SSASync?.serverMode) {
+        hienLoiDangNhap('Tính năng đăng nhập yêu cầu kết nối máy chủ bảo mật (Node/SQLite).');
         return;
     }
 
-    const { password: _matKhau, ...safeUser } = user;
-    luuDuLieu('CurrentUser', safeUser);
-    document.getElementById('login-form')?.reset();
-    document.getElementById('login-error')?.classList.add('hidden');
-    dongModal('login-modal');
-    checkLoginStatus();
-    taiDuLieuProfile();
-    hienThongBao(`Chào mừng ${safeUser.HoTen} quay trở lại SSA Hotel.`);
-    tiepTucDatPhongSauDangNhap();
-}
-
-function taoMaKhachHangMoi(users) {
-    const maxNumber = users.reduce((max, user) => {
-        const match = String(user.MaKH || '').match(/^KH(\d+)$/);
-        return match ? Math.max(max, Number(match[1])) : max;
-    }, 0);
-
-    return `KH${String(maxNumber + 1).padStart(2, '0')}`;
+    if (submitBtn) submitBtn.disabled = true;
+    try {
+        const res = await fetch('/api/auth/customer/login', {
+            method: 'POST',
+            credentials: 'same-origin',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ username, password })
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok || !data.user) {
+            hienLoiDangNhap(data.error || 'Tên đăng nhập hoặc mật khẩu không đúng.');
+            return;
+        }
+        luuDuLieu('CurrentUser', data.user);
+        await window.SSASync.refresh(false);
+        document.getElementById('login-form')?.reset();
+        dongModal('login-modal');
+        checkLoginStatus();
+        taiDuLieuProfile();
+        renderRooms();
+        hienThongBao(`Chào mừng ${data.user.HoTen} quay trở lại SSA Hotel.`);
+        tiepTucDatPhongSauDangNhap();
+    } catch {
+        hienLoiDangNhap('Không thể kết nối máy chủ xác thực. Vui lòng thử lại.');
+    } finally {
+        if (submitBtn) submitBtn.disabled = false;
+    }
 }
 
 function hienLoiDangKy(message) {
@@ -860,7 +860,7 @@ function hienLoiDangKy(message) {
     error.classList.remove('hidden');
 }
 
-function xuLyDangKy(e) {
+async function xuLyDangKy(e) {
     e.preventDefault();
 
     const name = document.getElementById('reg-name').value.trim();
@@ -870,7 +870,7 @@ function xuLyDangKy(e) {
     const password = document.getElementById('reg-password').value;
     const confirmPassword = document.getElementById('reg-password-confirm').value;
     const error = document.getElementById('register-error');
-    const users = docDuLieu('KhachHang');
+    const submitBtn = e.submitter || e.target.querySelector('button[type=submit]');
 
     error?.classList.add('hidden');
 
@@ -884,39 +884,51 @@ function xuLyDangKy(e) {
         return;
     }
 
-    const isUsernameUsed = users.some(user => String(user.username || '').toLowerCase() === username);
-    if (isUsernameUsed) {
-        hienLoiDangKy('Tên đăng nhập này đã tồn tại. Vui lòng chọn tên khác.');
+    if (!window.SSASync?.serverMode) {
+        hienLoiDangKy('Tính năng đăng ký yêu cầu kết nối máy chủ bảo mật (Node/SQLite).');
         return;
     }
 
-    const newUser = {
-        MaKH: taoMaKhachHangMoi(users),
-        username,
-        password,
-        HoTen: name,
-        SDT: phone,
-        Email: email
-    };
-
-    users.push(newUser);
-    luuDuLieu('KhachHang', users);
-
-    const { password: _matKhau, ...safeUser } = newUser;
-    luuDuLieu('CurrentUser', safeUser);
-
-    document.getElementById('register-form')?.reset();
-    dongModal('register-modal');
-    checkLoginStatus();
-    taiDuLieuProfile();
-
-    hienThongBao(`Tạo tài khoản thành công. Xin chào ${name}!`);
-    tiepTucDatPhongSauDangNhap();
+    if (submitBtn) submitBtn.disabled = true;
+    try {
+        const res = await fetch('/api/auth/customer/register', {
+            method: 'POST',
+            credentials: 'same-origin',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ HoTen: name, SDT: phone, Email: email, username, password })
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok || !data.user) {
+            hienLoiDangKy(data.error || 'Không thể tạo tài khoản. Vui lòng thử lại.');
+            return;
+        }
+        luuDuLieu('CurrentUser', data.user);
+        await window.SSASync.refresh(false);
+        document.getElementById('register-form')?.reset();
+        dongModal('register-modal');
+        checkLoginStatus();
+        taiDuLieuProfile();
+        renderRooms();
+        hienThongBao(`Tạo tài khoản thành công. Xin chào ${data.user.HoTen}!`);
+        tiepTucDatPhongSauDangNhap();
+    } catch {
+        hienLoiDangKy('Không thể kết nối máy chủ xác thực. Vui lòng thử lại.');
+    } finally {
+        if (submitBtn) submitBtn.disabled = false;
+    }
 }
 
-function xuLyDangXuat() {
+async function xuLyDangXuat() {
     loaiPhongChoDangNhap = null;
+    if (window.SSASync?.serverMode) {
+        try {
+            await fetch('/api/auth/customer/logout', { method: 'POST', credentials: 'same-origin' });
+        } catch {}
+    }
     localStorage.removeItem('CurrentUser');
+    if (window.SSASync?.serverMode) {
+        await window.SSASync.refresh(false);
+    }
     checkLoginStatus();
     taiDuLieuProfile();
     if (typeof xoaTrangThaiVoucherKhiDangXuat === 'function') xoaTrangThaiVoucherKhiDangXuat();

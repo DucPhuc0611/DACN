@@ -5,6 +5,6 @@
   "description": "SSA Hotel Property Management System",
   "scripts": {
     "start": "node backend/server.cjs",
-    "check": "node --check frontend/shared/pms.js && node --check frontend/shared/db-sync.js && node --check backend/database/db.cjs && node --check backend/server.cjs && node --check frontend/Admin/admin.js && node --check frontend/Admin/rooms.js && node --check frontend/Admin/workflows.js && node --check frontend/User/app.js && node --check frontend/User/workflows.js && node --check frontend/User/reviews.js"
+    "check": "node --check backend/security.cjs && node --check frontend/shared/pms.js && node --check frontend/shared/db-sync.js && node --check backend/database/db.cjs && node --check backend/server.cjs && node --check frontend/Admin/admin.js && node --check frontend/Admin/rooms.js && node --check frontend/Admin/workflows.js && node --check frontend/User/app.js && node --check frontend/User/workflows.js && node --check frontend/User/reviews.js"
   }
 }

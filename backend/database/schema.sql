@@ -129,3 +129,13 @@ CREATE TABLE IF NOT EXISTS HeThongLuuTru (
     GiaTriJson  TEXT NOT NULL,
     CapNhatLuc  TEXT NOT NULL
 );
+
+-- Bảng phiên đăng nhập bảo mật (HttpOnly Session Cookie lưu dạng băm SHA-256)
+CREATE TABLE IF NOT EXISTS PhienDangNhap (
+    TokenHash   TEXT PRIMARY KEY NOT NULL,
+    Scope       TEXT NOT NULL,
+    UserId      TEXT NOT NULL,
+    Role        TEXT NOT NULL DEFAULT '',
+    UserJson    TEXT NOT NULL,
+    ExpiresAt   INTEGER NOT NULL
+);

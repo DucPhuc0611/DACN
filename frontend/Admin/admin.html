@@ -47,8 +47,8 @@
             <p class="text-sm text-[#5c655f] mb-6">Đăng nhập bằng tài khoản nhân viên bộ phận.</p>
 
             <form id="login-form" class="space-y-4">
-                <input type="text" id="login-user" required class="w-full border border-[#d4d0c5] p-3 outline-none focus:border-[#8b6d43]" placeholder="Tên đăng nhập (vd: letan, truongca, admin)">
-                <input type="password" id="login-pass" required class="w-full border border-[#d4d0c5] p-3 outline-none focus:border-[#8b6d43]" placeholder="Mật khẩu">
+                <input type="text" id="login-user" required autocomplete="username" class="w-full border border-[#d4d0c5] p-3 outline-none focus:border-[#8b6d43]" placeholder="Tên đăng nhập nhân viên">
+                <input type="password" id="login-pass" required autocomplete="current-password" class="w-full border border-[#d4d0c5] p-3 outline-none focus:border-[#8b6d43]" placeholder="Mật khẩu">
                 <p id="login-error" class="text-red-600 text-xs font-semibold hidden">Sai tên đăng nhập hoặc mật khẩu. Vui lòng kiểm tra lại.</p>
                 <button type="submit" class="w-full bg-[#1f332b] text-white font-semibold py-3 uppercase tracking-wider text-xs hover:bg-[#8b6d43]">Đăng nhập hệ thống</button>
             </form>

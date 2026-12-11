@@ -20,24 +20,8 @@ let activeTab = 'dashboard';
 const ADMIN_SESSION_KEY = 'CurrentAdminTabSession';
 const LEGACY_ADMIN_SESSION_KEY = 'CurrentAdmin';
 
-const DEFAULT_CUSTOMERS = [
-    {
-        MaKH: 'KH01',
-        username: 'phuc',
-        password: '123',
-        HoTen: 'Hoàng Gia Đức Phúc',
-        SDT: '0901234567',
-        Email: 'phuc@hutech.edu.vn'
-    },
-    {
-        MaKH: 'KH02',
-        username: 'long',
-        password: '123',
-        HoTen: 'Đặng Ngọc Kim Long',
-        SDT: '0971616851',
-        Email: 'q8.kimlong@gmail.com'
-    }
-];
+// Không nhúng danh sách tài khoản/mật khẩu trong mã nguồn frontend (dữ liệu quản trị được nạp từ máy chủ sau khi đăng nhập)
+const DEFAULT_CUSTOMERS = [];
 
 const DEFAULT_ROOM_TYPES = [
     { MaLoaiPhong: 'LP_KING', TenLoai: 'Phòng Tiêu Chuẩn King', GiaTieuChuan: 150, SucChua: 2 },
@@ -146,13 +130,15 @@ function donSachTrangThaiPhongMau() {
 }
 
 function initSharedDB() {
+    // Ở chế độ máy chủ bảo mật, không tự khởi tạo dữ liệu nhạy cảm khi nhân viên chưa đăng nhập
+    if (window.SSASync?.serverMode && !docPhienAdmin()) return;
+
     if (!localStorage.getItem('KhachHang')) luuDuLieu('KhachHang', DEFAULT_CUSTOMERS);
     if (!localStorage.getItem('LoaiPhong')) luuDuLieu('LoaiPhong', DEFAULT_ROOM_TYPES);
     if (!localStorage.getItem('Phong')) luuDuLieu('Phong', DEFAULT_ROOMS);
     if (!localStorage.getItem('PhieuDatPhong')) luuDuLieu('PhieuDatPhong', []);
     if (!localStorage.getItem('SuCoKyThuat')) luuDuLieu('SuCoKyThuat', []);
 
-    dongBoDanhSachTheoKhoa('KhachHang', DEFAULT_CUSTOMERS, 'MaKH');
     dongBoDanhSachTheoKhoa('LoaiPhong', DEFAULT_ROOM_TYPES, 'MaLoaiPhong');
     dongBoDanhSachTheoKhoa('Phong', DEFAULT_ROOMS, 'MaPhong');
     donSachTrangThaiPhongMau();
@@ -218,45 +204,69 @@ function taoDongTrong(colspan, message) {
 }
 
 // ============================================================
-// KHOI TAO TAI KHOAN NHAN VIEN
+// KHOI TAO DU LIEU QUAN TRI (KHONG LUU MAT KHAU O FRONTEND)
 // ============================================================
 function initAdminDB() {
     initSharedDB();
-
-    if (!localStorage.getItem('NhanVien')) {
-        luuDuLieu('NhanVien', [
-            { MaNV: 'NV01', HoTen: 'Ban Giám Đốc', PhongBan: 'Quản Trị', ChucDanh: 'admin', pass: '123' },
-            { MaNV: 'NV02', HoTen: 'Trưởng Ca Lễ Tân', PhongBan: 'Tiền Sảnh', ChucDanh: 'letan', pass: '123' },
-            { MaNV: 'NV03', HoTen: 'Giám Sát Buồng', PhongBan: 'Buồng Phòng', ChucDanh: 'buongphong', pass: '123' },
-            { MaNV: 'NV04', HoTen: 'Kỹ Sư Trưởng', PhongBan: 'Kỹ Thuật', ChucDanh: 'kythuat', pass: '123' }
-        ]);
-    }
 }
 
 // ============================================================
-// DANG NHAP VA PHAN QUYEN
+// DANG NHAP VA PHAN QUYEN (XAC THUC TAI MAY CHU + HTTPONLY COOKIE)
 // ============================================================
-function xuLyDangNhapAdmin(e) {
+function hienLoiDangNhapAdmin(message) {
+    const errEl = document.getElementById('login-error');
+    if (!errEl) return;
+    errEl.innerText = message;
+    errEl.classList.remove('hidden');
+}
+
+async function xuLyDangNhapAdmin(e) {
     e.preventDefault();
 
     const username = document.getElementById('login-user').value.trim().toLowerCase();
     const password = document.getElementById('login-pass').value;
-    const staffList = docDuLieu('NhanVien');
-    const staff = staffList.find(item => String(item.ChucDanh || '').toLowerCase() === username && item.pass === password);
+    const submitBtn = e.submitter || e.target.querySelector('button[type=submit]');
+    document.getElementById('login-error')?.classList.add('hidden');
 
-    if (!staff) {
-        document.getElementById('login-error').classList.remove('hidden');
+    if (!window.SSASync?.serverMode) {
+        hienLoiDangNhapAdmin('Hệ thống PMS yêu cầu chạy qua máy chủ backend (Node/SQLite) để xác thực an toàn.');
         return;
     }
 
-    luuPhienAdmin(staff);
-    document.getElementById('login-screen').classList.add('hidden');
-    document.getElementById('login-error').classList.add('hidden');
-    document.getElementById('login-form').reset();
-    apDungPhanQuyen(staff);
+    if (submitBtn) submitBtn.disabled = true;
+    try {
+        const res = await fetch('/api/auth/staff/login', {
+            method: 'POST',
+            credentials: 'same-origin',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ username, password })
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok || !data.staff) {
+            hienLoiDangNhapAdmin(data.error || 'Sai tên đăng nhập hoặc mật khẩu. Vui lòng kiểm tra lại.');
+            return;
+        }
+        luuPhienAdmin(data.staff);
+        await window.SSASync.refresh(false);
+        initSharedDB();
+        document.getElementById('login-screen').classList.add('hidden');
+        document.getElementById('login-error')?.classList.add('hidden');
+        document.getElementById('login-form').reset();
+        apDungPhanQuyen(data.staff);
+    } catch {
+        hienLoiDangNhapAdmin('Không thể kết nối máy chủ xác thực PMS.');
+    } finally {
+        if (submitBtn) submitBtn.disabled = false;
+    }
 }
 
-function dangXuat() {
+async function dangXuat() {
+    if (window.SSASync?.serverMode) {
+        try {
+            await fetch('/api/auth/staff/logout', { method: 'POST', credentials: 'same-origin' });
+        } catch {}
+        window.SSASync.clearSensitiveLocalCache?.();
+    }
     xoaPhienAdmin();
     window.location.reload();
 }

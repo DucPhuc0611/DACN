@@ -1139,21 +1139,6 @@ window.addEventListener('DOMContentLoaded', () => {
         alert(e.message);
         return;
     }
-    const roles = [
-        ['truongca', 'Trưởng Tiền Sảnh', 'Tiền Sảnh'],
-        ['giamsattang', 'Giám Sát Tầng', 'Buồng Phòng'],
-        ['phucvu', 'Nhân Viên Phục Vụ', 'Ẩm Thực'],
-        ['thungan', 'Thu Ngân Dịch Vụ', 'Tài Chính'],
-        ['kiemtoan', 'Kiểm Toán Đêm', 'Tài Chính'],
-        ['hanhly', 'Nhân Viên Hành Lý', 'Tiền Sảnh']
-    ];
-    const staff = docDuLieu('NhanVien');
-    roles.forEach(([role, name, dept]) => {
-        if (!staff.some(s => s.ChucDanh === role)) {
-            staff.push({ MaNV: 'NV_' + role, HoTen: name, PhongBan: dept, ChucDanh: role, pass: '123' });
-        }
-    });
-    luuDuLieu('NhanVien', staff);
     document.getElementById('sidebar-menu').insertAdjacentHTML('beforeend', '<button id="btn-operations" class="role-all w-full text-left p-3 sidebar-btn text-white" onclick="chuyenTab(\'operations\')">Nghiệp vụ PMS</button>');
     document.getElementById('tab-customers').insertAdjacentHTML('afterend', '<div id="tab-operations" class="hidden"></div>');
     document.body.insertAdjacentHTML('beforeend', '<dialog id="pms-dialog" class="pms-modal"></dialog>');

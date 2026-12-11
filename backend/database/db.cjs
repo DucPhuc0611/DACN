@@ -3,6 +3,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { spawn } = require('node:child_process');
 const { DatabaseSync } = require('node:sqlite');
+const sec = require('../security.cjs');
 
 const DB_DIR = __dirname;
 const DB_FILE = process.env.SSA_DB_PATH || path.join(DB_DIR, 'ssa_hotel.db');
@@ -294,6 +295,60 @@ function ensureCleanRoomStates() {
             .run('Phong', JSON.stringify(rooms), now);
         stateVersion += 1;
     }
+
+    if (extra && Array.isArray(extra.promotions)) {
+        const defaults = { LP_KING: 10, LP_TWIN: 8, LP_SUITE: 5 };
+        let promoChanged = false;
+        for (const p of extra.promotions) {
+            if (!Number(p.dailyLimit)) {
+                p.dailyLimit = defaults[p.type] || 8;
+                promoChanged = true;
+            }
+            if (!p.usedByDate || typeof p.usedByDate !== 'object') {
+                p.usedByDate = {};
+                promoChanged = true;
+            }
+        }
+        if (promoChanged) {
+            const now = new Date().toISOString();
+            db.prepare('INSERT OR REPLACE INTO HeThongLuuTru (Khoa, GiaTriJson, CapNhatLuc) VALUES (?, ?, ?)')
+                .run('SSA_Workflows_v1', JSON.stringify(extra), now);
+            stateVersion += 1;
+        }
+    }
+}
+
+function ensureHashedPasswords() {
+    const now = new Date().toISOString();
+    const upsert = db.prepare('INSERT OR REPLACE INTO HeThongLuuTru (Khoa, GiaTriJson, CapNhatLuc) VALUES (?, ?, ?)');
+
+    const customers = parseKey('KhachHang', []);
+    if (Array.isArray(customers)) {
+        let changed = false;
+        for (const c of customers) {
+            if (c.password && !sec.isPasswordHashed(c.password)) {
+                c.password = sec.hashPassword(c.password);
+                changed = true;
+            }
+        }
+        if (changed) {
+            upsert.run('KhachHang', JSON.stringify(customers), now);
+        }
+    }
+
+    const staff = parseKey('NhanVien', []);
+    if (Array.isArray(staff)) {
+        let changed = false;
+        for (const s of staff) {
+            if (s.pass && !sec.isPasswordHashed(s.pass)) {
+                s.pass = sec.hashPassword(s.pass);
+                changed = true;
+            }
+        }
+        if (changed) {
+            upsert.run('NhanVien', JSON.stringify(staff), now);
+        }
+    }
 }
 
 function openDB() {
@@ -308,9 +363,444 @@ function openDB() {
     } else {
         ensureSeedCustomers();
         ensureCleanRoomStates();
+        ensureHashedPasswords();
         syncRelationalTables();
     }
     return db;
+}
+
+function purgeExpiredSessions() {
+    try {
+        db.prepare('DELETE FROM PhienDangNhap WHERE ExpiresAt <= ?').run(Date.now());
+    } catch {}
+}
+
+function createSession(scope, safeUser) {
+    openDB();
+    purgeExpiredSessions();
+    const token = sec.generateSessionToken();
+    const tokenHash = sec.hashSessionToken(token);
+    const userId = String(safeUser.MaNV || safeUser.MaKH || '');
+    const role = String(safeUser.ChucDanh || 'guest');
+    const expiresAt = Date.now() + sec.SESSION_TTL_MS;
+    db.prepare('INSERT OR REPLACE INTO PhienDangNhap (TokenHash, Scope, UserId, Role, UserJson, ExpiresAt) VALUES (?, ?, ?, ?, ?, ?)')
+        .run(tokenHash, scope, userId, role, JSON.stringify(safeUser), expiresAt);
+    return token;
+}
+
+function getSession(token, expectedScope) {
+    if (!token) return null;
+    openDB();
+    const tokenHash = sec.hashSessionToken(token);
+    const row = db.prepare('SELECT Scope, UserId, Role, UserJson, ExpiresAt FROM PhienDangNhap WHERE TokenHash = ?').get(tokenHash);
+    if (!row) return null;
+    if (Number(row.ExpiresAt || 0) <= Date.now() || (expectedScope && row.Scope !== expectedScope)) {
+        if (Number(row.ExpiresAt || 0) <= Date.now()) {
+            db.prepare('DELETE FROM PhienDangNhap WHERE TokenHash = ?').run(tokenHash);
+        }
+        return null;
+    }
+    try {
+        return {
+            scope: row.Scope,
+            userId: row.UserId,
+            role: row.Role,
+            user: JSON.parse(row.UserJson)
+        };
+    } catch {
+        return null;
+    }
+}
+
+function deleteSession(token) {
+    if (!token) return;
+    openDB();
+    db.prepare('DELETE FROM PhienDangNhap WHERE TokenHash = ?').run(sec.hashSessionToken(token));
+}
+
+function authenticateCustomer(username, password) {
+    openDB();
+    const cleanUser = String(username || '').trim().toLowerCase();
+    const customers = parseKey('KhachHang', []);
+    if (!cleanUser || !Array.isArray(customers)) return null;
+    const found = customers.find(c => String(c.username || '').toLowerCase() === cleanUser);
+    if (!found || !sec.verifyPassword(password, found.password)) return null;
+    return sec.stripCustomerSecrets(found);
+}
+
+function registerCustomer(payload) {
+    openDB();
+    const HoTen = String(payload?.HoTen || '').trim().slice(0, 80);
+    const SDT = String(payload?.SDT || '').trim().slice(0, 20);
+    const Email = String(payload?.Email || '').trim().slice(0, 100);
+    const username = String(payload?.username || '').trim().toLowerCase();
+    const password = String(payload?.password || '');
+
+    if (!HoTen || !SDT) throw new Error('Vui lòng nhập đầy đủ họ tên và số điện thoại.');
+    if (!/^[a-zA-Z0-9_]{3,20}$/.test(username)) {
+        throw new Error('Tên đăng nhập chỉ dùng chữ, số, dấu gạch dưới và dài 3–20 ký tự.');
+    }
+    if (password.length < 3 || password.length > 100) {
+        throw new Error('Mật khẩu phải từ 3 đến 100 ký tự.');
+    }
+
+    const customers = parseKey('KhachHang', []);
+    if (customers.some(c => String(c.username || '').toLowerCase() === username)) {
+        throw new Error('Tên đăng nhập này đã tồn tại. Vui lòng chọn tên khác.');
+    }
+    const maxNum = customers.reduce((m, c) => {
+        const hit = String(c.MaKH || '').match(/^KH(\d+)$/);
+        return hit ? Math.max(m, Number(hit[1])) : m;
+    }, 0);
+    const newCustomer = {
+        MaKH: `KH${String(maxNum + 1).padStart(2, '0')}`,
+        username,
+        password: sec.hashPassword(password),
+        HoTen,
+        SDT,
+        Email
+    };
+    customers.push(newCustomer);
+    const now = new Date().toISOString();
+    db.prepare('INSERT OR REPLACE INTO HeThongLuuTru (Khoa, GiaTriJson, CapNhatLuc) VALUES (?, ?, ?)')
+        .run('KhachHang', JSON.stringify(customers), now);
+    syncRelationalTables();
+    stateVersion += 1;
+    return sec.stripCustomerSecrets(newCustomer);
+}
+
+function authenticateStaff(username, password) {
+    openDB();
+    const cleanUser = String(username || '').trim().toLowerCase();
+    const staffList = parseKey('NhanVien', []);
+    if (!cleanUser || !Array.isArray(staffList)) return null;
+    const found = staffList.find(s =>
+        String(s.ChucDanh || '').toLowerCase() === cleanUser ||
+        String(s.MaNV || '').toLowerCase() === cleanUser
+    );
+    if (!found || !sec.verifyPassword(password, found.pass)) return null;
+    return sec.stripStaffSecrets(found);
+}
+
+function getScopedStorage(scope, session) {
+    openDB();
+    if (scope === 'admin') {
+        if (!session || session.scope !== 'admin') {
+            return { version: stateVersion, authRequired: true, items: {} };
+        }
+        const rows = db.prepare('SELECT Khoa, GiaTriJson FROM HeThongLuuTru').all();
+        const items = {};
+        for (const r of rows) {
+            if (r.Khoa === 'KhachHang') {
+                const list = parseKey('KhachHang', []);
+                items.KhachHang = JSON.stringify(list.map(sec.stripCustomerSecrets));
+            } else if (r.Khoa === 'NhanVien') {
+                const list = parseKey('NhanVien', []);
+                items.NhanVien = JSON.stringify(list.map(sec.stripStaffSecrets));
+            } else {
+                items[r.Khoa] = r.GiaTriJson;
+            }
+        }
+        return { version: stateVersion, items };
+    }
+
+    // Guest scope: KHÔNG bao giờ lộ NhanVien, mật khẩu, hoặc PII/hồ sơ của khách hàng khác
+    const myId = session && session.scope === 'guest' ? session.userId : null;
+    const customers = parseKey('KhachHang', []);
+    const types = parseKey('LoaiPhong', []);
+    const rooms = parseKey('Phong', []);
+    const bookings = parseKey('PhieuDatPhong', []);
+    const incidents = parseKey('SuCoKyThuat', []);
+    const extra = parseKey('SSA_Workflows_v1', {}) || {};
+    const reviews = parseKey('SSA_Reviews_v1', []);
+    const userVouchers = parseKey('SSA_UserVouchers_v1', {});
+
+    const myCustomer = myId ? customers.find(c => c.MaKH === myId) : null;
+    const safeCustomers = myCustomer ? [sec.stripCustomerSecrets(myCustomer)] : [];
+
+    const ownBookingIds = new Set();
+    const reviewedBookingIds = new Set((Array.isArray(reviews) ? reviews : []).map(r => r.MaPDP));
+    const businessDate = extra.businessDate || todayStr();
+    const safeBookings = [];
+    let anonIdx = 1;
+    for (const b of bookings) {
+        if (myId && b.MaKH === myId) {
+            ownBookingIds.add(b.MaPDP);
+            safeBookings.push(b);
+        } else {
+            const isActiveSlot = b.TrangThai === 'Chờ nhận phòng' || b.TrangThai === 'Đã nhận phòng';
+            const isTodayPromo = Boolean(b.MaKhuyenMai) && b.TrangThai !== 'Đã hủy' && (b.NgayDatKM === businessDate || String(b.NgayTao || '').slice(0, 10) === businessDate);
+            const hasPublicReview = b.TrangThai === 'Đã trả phòng' && reviewedBookingIds.has(b.MaPDP);
+            if (isActiveSlot || isTodayPromo || hasPublicReview) {
+                safeBookings.push({
+                    MaPDP: hasPublicReview ? b.MaPDP : `OCC-${anonIdx++}`,
+                    MaKH: hasPublicReview ? 'VERIFIED' : 'OTHER',
+                    MaPhong: b.MaPhong,
+                    MaLoaiPhong: b.MaLoaiPhong,
+                    NgayNhanDuKien: b.NgayNhanDuKien,
+                    NgayTraDuKien: b.NgayTraDuKien,
+                    TrangThai: b.TrangThai,
+                    MaKhuyenMai: b.MaKhuyenMai || '',
+                    NgayDatKM: b.NgayDatKM || '',
+                    NgayTao: String(b.NgayTao || '').slice(0, 10)
+                });
+            }
+        }
+    }
+
+    const safeReviews = (Array.isArray(reviews) ? reviews : []).map(r => ({
+        ...r,
+        MaKH: (myId && r.MaKH === myId) ? myId : 'VERIFIED'
+    }));
+
+    const safeIncidents = incidents
+        .filter(i => i.TrangThai !== 'Quản lý xác nhận hoàn tất' && i.MaPhong)
+        .map((i, idx) => ({ MaSC: `BLK-${idx + 1}`, MaPhong: i.MaPhong, TrangThai: i.TrangThai }));
+
+    const safeWorkflows = {
+        version: extra.version || 1,
+        businessDate,
+        promotions: Array.isArray(extra.promotions) ? extra.promotions : [],
+        menu: Array.isArray(extra.menu) ? extra.menu : [],
+        settings: extra.settings || { tax: 0, credit: 2000 },
+        lines: (extra.lines || []).filter(l => ownBookingIds.has(l.booking)),
+        payments: (extra.payments || []).filter(p => ownBookingIds.has(p.booking)),
+        invoices: (extra.invoices || []).filter(inv => ownBookingIds.has(inv.booking)),
+        requests: (extra.requests || []).filter(reqItem => ownBookingIds.has(reqItem.booking)),
+        logs: [],
+        reports: [],
+        tasks: [],
+        orders: [],
+        snapshots: [],
+        supplies: []
+    };
+
+    const safeVouchers = (myId && userVouchers && typeof userVouchers === 'object' && userVouchers[myId])
+        ? { [myId]: userVouchers[myId] }
+        : {};
+
+    return {
+        version: stateVersion,
+        items: {
+            KhachHang: JSON.stringify(safeCustomers),
+            LoaiPhong: JSON.stringify(types),
+            Phong: JSON.stringify(rooms),
+            PhieuDatPhong: JSON.stringify(safeBookings),
+            SuCoKyThuat: JSON.stringify(safeIncidents),
+            SSA_Workflows_v1: JSON.stringify(safeWorkflows),
+            SSA_Reviews_v1: JSON.stringify(safeReviews),
+            SSA_UserVouchers_v1: JSON.stringify(safeVouchers)
+        }
+    };
+}
+
+function safeParseMaybeString(val, fallback) {
+    if (val === null || val === undefined) return fallback;
+    if (typeof val !== 'string') return val;
+    try {
+        return JSON.parse(val);
+    } catch {
+        return fallback;
+    }
+}
+
+function updateScopedStorage(updates, scope, session) {
+    openDB();
+    if (!session || session.scope !== scope) {
+        const err = new Error('Yêu cầu đăng nhập để thực hiện thay đổi dữ liệu.');
+        err.statusCode = 401;
+        throw err;
+    }
+    const now = new Date().toISOString();
+    const upsert = db.prepare('INSERT OR REPLACE INTO HeThongLuuTru (Khoa, GiaTriJson, CapNhatLuc) VALUES (?, ?, ?)');
+
+    if (scope === 'admin') {
+        for (const [k, v] of Object.entries(updates || {})) {
+            if (!ALLOWED_KEYS.has(k) || v === null || v === undefined) continue;
+            if (k === 'NhanVien') {
+                if (session.role !== 'admin') continue;
+                const incoming = safeParseMaybeString(v, null);
+                if (!Array.isArray(incoming)) continue;
+                const existing = parseKey('NhanVien', []);
+                const existingMap = new Map(existing.map(s => [s.MaNV, s]));
+                const merged = incoming.map(s => {
+                    const prev = existingMap.get(s.MaNV);
+                    const rawPass = s.pass ? sec.hashPassword(s.pass) : (prev ? prev.pass : sec.hashPassword('123'));
+                    return { ...s, pass: rawPass };
+                });
+                upsert.run('NhanVien', JSON.stringify(merged), now);
+                continue;
+            }
+            if (k === 'KhachHang') {
+                const incoming = safeParseMaybeString(v, null);
+                if (!Array.isArray(incoming)) continue;
+                const existing = parseKey('KhachHang', []);
+                const existingMap = new Map(existing.map(c => [c.MaKH, c]));
+                const merged = incoming.map(c => {
+                    const prev = existingMap.get(c.MaKH);
+                    const rawPwd = c.password ? sec.hashPassword(c.password) : (prev ? prev.password : '');
+                    return { ...c, password: rawPwd };
+                });
+                upsert.run('KhachHang', JSON.stringify(merged), now);
+                continue;
+            }
+            const raw = typeof v === 'string' ? v : JSON.stringify(v);
+            upsert.run(k, raw, now);
+        }
+        syncRelationalTables();
+        stateVersion += 1;
+        return { version: stateVersion };
+    }
+
+    // Guest scope: chỉ cho phép hợp nhất phiếu đặt phòng mới, yêu cầu lễ tân, ví voucher và đánh giá của chính tài khoản đang đăng nhập
+    const myId = session.userId;
+    let mutated = false;
+    let newlyAddedBookingPromoCounts = {};
+
+    if (Object.prototype.hasOwnProperty.call(updates || {}, 'PhieuDatPhong')) {
+        const incomingBookings = safeParseMaybeString(updates.PhieuDatPhong, null);
+        if (Array.isArray(incomingBookings)) {
+            const serverBookings = parseKey('PhieuDatPhong', []);
+            const existingIds = new Set(serverBookings.map(b => b.MaPDP));
+            const serverRooms = new Set(parseKey('Phong', []).map(r => r.MaPhong));
+            const businessDate = (parseKey('SSA_Workflows_v1', {}) || {}).businessDate || todayStr();
+
+            for (const b of incomingBookings) {
+                if (!b || b.MaKH !== myId || !b.MaPDP || existingIds.has(b.MaPDP)) continue;
+                if (!serverRooms.has(b.MaPhong)) continue;
+                const sanitized = {
+                    ...b,
+                    MaKH: myId,
+                    TienCoc: 0,
+                    TrangThai: 'Chờ nhận phòng',
+                    GhiChu: String(b.GhiChu || '').slice(0, 2000)
+                };
+                serverBookings.push(sanitized);
+                existingIds.add(sanitized.MaPDP);
+                if (sanitized.MaKhuyenMai) {
+                    const pDate = sanitized.NgayDatKM || businessDate;
+                    const key = `${sanitized.MaKhuyenMai}::${pDate}`;
+                    newlyAddedBookingPromoCounts[key] = (newlyAddedBookingPromoCounts[key] || 0) + 1;
+                }
+                mutated = true;
+            }
+            if (mutated) {
+                upsert.run('PhieuDatPhong', JSON.stringify(serverBookings), now);
+            }
+        }
+    }
+
+    if (Object.prototype.hasOwnProperty.call(updates || {}, 'SSA_Workflows_v1')) {
+        const incomingWf = safeParseMaybeString(updates.SSA_Workflows_v1, null);
+        if (incomingWf && typeof incomingWf === 'object') {
+            const serverWf = parseKey('SSA_Workflows_v1', {}) || {};
+            const serverBookings = parseKey('PhieuDatPhong', []);
+            const myBookingIds = new Set(serverBookings.filter(b => b.MaKH === myId).map(b => b.MaPDP));
+            let wfChanged = false;
+
+            // 1. Merge guest requests belonging to this customer's bookings
+            serverWf.requests = Array.isArray(serverWf.requests) ? serverWf.requests : [];
+            const existingReqIds = new Set(serverWf.requests.map(r => r.id));
+            if (Array.isArray(incomingWf.requests)) {
+                for (const reqItem of incomingWf.requests) {
+                    if (!reqItem || !reqItem.id || existingReqIds.has(reqItem.id)) continue;
+                    if (!myBookingIds.has(reqItem.booking)) continue;
+                    serverWf.requests.push({
+                        id: String(reqItem.id),
+                        booking: String(reqItem.booking),
+                        customer: myId,
+                        kind: String(reqItem.kind || 'Yêu cầu').slice(0, 80),
+                        note: String(reqItem.note || '').slice(0, 2000),
+                        date: serverWf.businessDate || todayStr(),
+                        status: 'Chờ xử lý',
+                        response: ''
+                    });
+                    existingReqIds.add(reqItem.id);
+                    wfChanged = true;
+                }
+            }
+
+            // 2. Apply daily promo usage increments tied strictly to newly created bookings
+            if (Object.keys(newlyAddedBookingPromoCounts).length && Array.isArray(serverWf.promotions)) {
+                for (const [k, delta] of Object.entries(newlyAddedBookingPromoCounts)) {
+                    const [code, pDate] = k.split('::');
+                    const promo = serverWf.promotions.find(p => p.code === code);
+                    if (promo && Number(promo.dailyLimit || 0) > 0) {
+                        promo.usedByDate ||= {};
+                        promo.usedByDate[pDate] = Number(promo.usedByDate[pDate] || 0) + delta;
+                        wfChanged = true;
+                    }
+                }
+            }
+
+            // 3. Append guest audit logs authored by this customer
+            serverWf.logs = Array.isArray(serverWf.logs) ? serverWf.logs : [];
+            const existingLogIds = new Set(serverWf.logs.map(l => l.id));
+            if (Array.isArray(incomingWf.logs)) {
+                for (const entry of incomingWf.logs) {
+                    if (!entry || !entry.id || existingLogIds.has(entry.id) || entry.actor !== myId) continue;
+                    serverWf.logs.push(entry);
+                    existingLogIds.add(entry.id);
+                    wfChanged = true;
+                }
+            }
+
+            if (wfChanged) {
+                upsert.run('SSA_Workflows_v1', JSON.stringify(serverWf), now);
+                mutated = true;
+            }
+        }
+    }
+
+    if (Object.prototype.hasOwnProperty.call(updates || {}, 'SSA_UserVouchers_v1')) {
+        const incomingV = safeParseMaybeString(updates.SSA_UserVouchers_v1, null);
+        if (incomingV && typeof incomingV === 'object') {
+            const serverV = parseKey('SSA_UserVouchers_v1', {}) || {};
+            if (Object.prototype.hasOwnProperty.call(incomingV, myId)) {
+                serverV[myId] = incomingV[myId];
+                upsert.run('SSA_UserVouchers_v1', JSON.stringify(serverV), now);
+                mutated = true;
+            }
+        }
+    }
+
+    if (Object.prototype.hasOwnProperty.call(updates || {}, 'SSA_Reviews_v1')) {
+        const incomingRev = safeParseMaybeString(updates.SSA_Reviews_v1, null);
+        if (Array.isArray(incomingRev)) {
+            const serverRev = parseKey('SSA_Reviews_v1', []);
+            const serverBookings = parseKey('PhieuDatPhong', []);
+            const existingBookings = new Set(serverRev.map(r => r.MaPDP));
+            const eligibleMyBookings = new Set(
+                serverBookings.filter(b => b.MaKH === myId && b.TrangThai === 'Đã trả phòng').map(b => b.MaPDP)
+            );
+            let revChanged = false;
+            for (const r of incomingRev) {
+                if (!r || !r.MaPDP || existingBookings.has(r.MaPDP)) continue;
+                if (!eligibleMyBookings.has(r.MaPDP)) continue;
+                const stars = Number(r.SoSao);
+                if (!Number.isInteger(stars) || stars < 1 || stars > 5) continue;
+                serverRev.push({
+                    MaPDP: String(r.MaPDP),
+                    MaKH: myId,
+                    SoSao: stars,
+                    NhanXet: String(r.NhanXet || '').trim().slice(0, 1000),
+                    NgayDanhGia: String(r.NgayDanhGia || now)
+                });
+                existingBookings.add(r.MaPDP);
+                revChanged = true;
+            }
+            if (revChanged) {
+                upsert.run('SSA_Reviews_v1', JSON.stringify(serverRev), now);
+                mutated = true;
+            }
+        }
+    }
+
+    if (mutated) {
+        syncRelationalTables();
+        stateVersion += 1;
+    }
+    return { version: stateVersion };
 }
 
 function getAllStorage() {
@@ -477,6 +967,7 @@ function resetToSeed() {
     for (const [k, v] of Object.entries(seed)) {
         upsert.run(k, JSON.stringify(v), now);
     }
+    ensureHashedPasswords();
     syncRelationalTables();
     stateVersion += 1;
     return { version: stateVersion };
@@ -487,7 +978,10 @@ function getRelationalSummary() {
     const tables = ['KhachHang', 'NhanVien', 'LoaiPhong', 'Phong', 'PhieuDatPhong', 'PhieuDichVu', 'PhieuTieuHao', 'PhieuBaoTri', 'HoaDonTong', 'BaoCaoKiemToan'];
     const result = {};
     for (const t of tables) {
-        result[t] = db.prepare(`SELECT * FROM ${t}`).all();
+        const rows = db.prepare(`SELECT * FROM ${t}`).all();
+        result[t] = (t === 'KhachHang' || t === 'NhanVien')
+            ? rows.map(r => ({ ...r, MatKhau: '[ĐÃ BĂM BẢO MẬT]' }))
+            : rows;
     }
     return { dbFile: path.basename(DB_FILE), sqlServer: MSSQL_SERVER, sqlDatabase: 'SSA_Hotel_PMS', version: stateVersion, tables: result };
 }
@@ -495,8 +989,16 @@ function getRelationalSummary() {
 module.exports = {
     openDB,
     getAllStorage,
+    getScopedStorage,
     updateStorage,
+    updateScopedStorage,
     resetToSeed,
     getRelationalSummary,
+    createSession,
+    getSession,
+    deleteSession,
+    authenticateCustomer,
+    registerCustomer,
+    authenticateStaff,
     getVersion: () => stateVersion
 };
