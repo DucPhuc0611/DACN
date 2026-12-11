@@ -259,8 +259,17 @@ const server = http.createServer(async (req, res) => {
 
     if (pathname === '/api/auth/staff/logout' && req.method === 'POST') {
         const sessions = getSessions(req);
+        let requestedUserId = '';
+        try {
+            const body = await readJsonBody(req);
+            requestedUserId = String(body?.userId || '').trim();
+        } catch {}
+        if (sessions.staff && requestedUserId && sessions.staff.userId && sessions.staff.userId !== requestedUserId) {
+            sendJson(req, res, 200, { ok: true, preservedOtherSession: true });
+            return;
+        }
         if (sessions.staffToken) db.deleteSession(sessions.staffToken);
-        sendJson(req, res, 200, { ok: true }, { 'Set-Cookie': sec.buildClearCookie(sec.STAFF_COOKIE, req) });
+        sendJson(req, res, 200, { ok: true, preservedOtherSession: false }, { 'Set-Cookie': sec.buildClearCookie(sec.STAFF_COOKIE, req) });
         return;
     }
 

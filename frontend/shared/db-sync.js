@@ -1,4 +1,4 @@
-/* Scoped, Session-Aware SQLite Database <-> Browser Sync Layer for SSA Hotel */
+/* Scoped, Isolated & Serialized SQLite <-> Browser Sync Layer for SSA Hotel */
 (function () {
     'use strict';
     if (typeof window === 'undefined' || !window.localStorage || window.location.protocol === 'file:') return;
@@ -6,7 +6,20 @@
     const IS_ADMIN_PORTAL = /^(admin|pms|quanly)\./i.test(window.location.hostname)
         || /^\/(admin|pms|Admin)(\/|$)/.test(window.location.pathname);
     const SCOPE = IS_ADMIN_PORTAL ? 'admin' : 'guest';
+    const KEY_PREFIX = SCOPE === 'admin' ? 'ssa_admin__' : 'ssa_guest__';
 
+    const SCOPED_KEYS = new Set([
+        'KhachHang',
+        'NhanVien',
+        'LoaiPhong',
+        'Phong',
+        'PhieuDatPhong',
+        'SuCoKyThuat',
+        'SSA_Workflows_v1',
+        'SSA_Reviews_v1',
+        'SSA_UserVouchers_v1',
+        'SSA_TransactionBackup'
+    ]);
     const SYNC_KEYS = new Set(
         SCOPE === 'admin'
             ? ['KhachHang', 'NhanVien', 'LoaiPhong', 'Phong', 'PhieuDatPhong', 'SuCoKyThuat', 'SSA_Workflows_v1', 'SSA_Reviews_v1', 'SSA_UserVouchers_v1']
@@ -24,19 +37,38 @@
         'SSA_UserVouchers_v1'
     ]);
 
+    const rawGetItem = Storage.prototype.getItem;
     const rawSetItem = Storage.prototype.setItem;
     const rawRemoveItem = Storage.prototype.removeItem;
+
     let currentVersion = 0;
     let isHydrating = false;
     let pendingUpdates = {};
     let flushScheduled = false;
+    let activeFlushes = 0;
+    let flushChain = Promise.resolve();
+    let lastFlushPromise = Promise.resolve(null);
     let serverMode = false;
+
+    const channel = typeof BroadcastChannel === 'function'
+        ? new BroadcastChannel('ssa-hotel-sync')
+        : null;
+
+    function physicalKey(key) {
+        return (serverMode && SCOPED_KEYS.has(key)) ? (KEY_PREFIX + key) : key;
+    }
+
+    function clearLegacyUnprefixedKeys() {
+        for (const k of SCOPED_KEYS) {
+            rawRemoveItem.call(window.localStorage, k);
+        }
+    }
 
     function clearSensitiveLocalCache() {
         isHydrating = true;
         try {
-            ['KhachHang', 'NhanVien', 'PhieuDatPhong', 'SuCoKyThuat', 'SSA_Workflows_v1', 'SSA_UserVouchers_v1'].forEach(k => {
-                rawRemoveItem.call(window.localStorage, k);
+            ['KhachHang', 'NhanVien', 'PhieuDatPhong', 'SuCoKyThuat', 'SSA_Workflows_v1', 'SSA_UserVouchers_v1', 'SSA_TransactionBackup'].forEach(k => {
+                rawRemoveItem.call(window.localStorage, physicalKey(k));
             });
         } finally {
             isHydrating = false;
@@ -49,25 +81,27 @@
         const changedKeys = [];
         try {
             if (SCOPE === 'guest') {
-                // Tuyệt đối không lưu danh sách nhân viên ở cổng khách hàng
-                rawRemoveItem.call(window.localStorage, 'NhanVien');
+                rawRemoveItem.call(window.localStorage, physicalKey('NhanVien'));
             }
             if (SCOPE === 'admin' && data.authRequired) {
                 clearSensitiveLocalCache();
+                rawRemoveItem.call(window.sessionStorage, 'CurrentAdminTabSession');
+                document.getElementById('login-screen')?.classList.remove('hidden');
                 if (typeof data.version === 'number') currentVersion = data.version;
                 return;
             }
             const items = data.items || {};
             for (const [k, v] of Object.entries(items)) {
                 if (!HYDRATE_KEYS.has(k)) continue;
-                const oldVal = window.localStorage.getItem(k);
+                const pKey = physicalKey(k);
+                const oldVal = rawGetItem.call(window.localStorage, pKey);
                 if (oldVal !== v) {
-                    rawSetItem.call(window.localStorage, k, v);
+                    rawSetItem.call(window.localStorage, pKey, v);
                     changedKeys.push(k);
                 }
             }
             if (typeof data.version === 'number') {
-                currentVersion = data.version;
+                currentVersion = Math.max(currentVersion, data.version);
             }
         } finally {
             isHydrating = false;
@@ -103,13 +137,14 @@
         }
     }
 
-    // 1. Nạp đồng bộ phiên đăng nhập & dữ liệu phân quyền từ backend trước khi script trang chạy
+    // 1. Nạp đồng bộ phiên đăng nhập & dữ liệu tách biệt theo scope (guest vs admin) trước khi script trang chạy
     try {
         const authXhr = new XMLHttpRequest();
         authXhr.open('GET', '/api/auth/me', false);
         authXhr.send(null);
         if (authXhr.status === 200) {
             serverMode = true;
+            clearLegacyUnprefixedKeys();
             syncSessionFromServer(JSON.parse(authXhr.responseText));
         }
     } catch {
@@ -127,28 +162,51 @@
         } catch {}
     }
 
-    function flushToServer() {
+    function sendPendingToServer() {
         flushScheduled = false;
         if (!serverMode) {
             pendingUpdates = {};
-            return;
+            return Promise.resolve(null);
         }
         const payload = pendingUpdates;
         pendingUpdates = {};
-        if (!Object.keys(payload).length) return;
-        fetch('/api/storage', {
-            method: 'POST',
-            credentials: 'same-origin',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ scope: SCOPE, items: payload })
-        })
-            .then(r => (r.ok ? r.json() : null))
-            .then(res => {
-                if (res && typeof res.version === 'number') {
-                    currentVersion = Math.max(currentVersion, res.version);
+        if (!Object.keys(payload).length) return Promise.resolve(null);
+
+        const run = async () => {
+            activeFlushes += 1;
+            try {
+                const res = await fetch('/api/storage', {
+                    method: 'POST',
+                    credentials: 'same-origin',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ scope: SCOPE, items: payload })
+                });
+                const body = await res.json().catch(() => ({}));
+                if (!res.ok) {
+                    // Đồng bộ lại từ máy chủ để giao diện không bao giờ lệch với SQLite
+                    await refreshFromServer(true);
+                    if (res.status === 401 && SCOPE === 'admin') {
+                        rawRemoveItem.call(window.sessionStorage, 'CurrentAdminTabSession');
+                        document.getElementById('login-screen')?.classList.remove('hidden');
+                    }
+                    throw new Error(body.error || `Không thể lưu dữ liệu lên máy chủ (HTTP ${res.status}). Vui lòng đăng nhập lại.`);
                 }
-            })
-            .catch(() => {});
+                if (typeof body.version === 'number') {
+                    currentVersion = Math.max(currentVersion, body.version);
+                }
+                if (channel) {
+                    channel.postMessage({ type: 'updated', version: currentVersion, scope: SCOPE });
+                }
+                return body;
+            } finally {
+                activeFlushes = Math.max(0, activeFlushes - 1);
+            }
+        };
+
+        const next = flushChain.then(run, run);
+        lastFlushPromise = next;
+        flushChain = next.catch(() => {});
+        return next;
     }
 
     function scheduleSave(key, value) {
@@ -156,27 +214,42 @@
         pendingUpdates[key] = value;
         if (!flushScheduled) {
             flushScheduled = true;
-            queueMicrotask(flushToServer);
+            queueMicrotask(() => {
+                sendPendingToServer().catch(() => {});
+            });
         }
     }
 
-    // 2. Chỉ đẩy các khóa được phép theo phạm vi (scope) khi localStorage thay đổi
-    Storage.prototype.setItem = function (key, value) {
-        const strVal = String(value);
-        rawSetItem.call(this, key, strVal);
+    // 2. Tách biệt hoàn toàn bộ nhớ cục bộ của Guest (`ssa_guest__*`) và Admin (`ssa_admin__*`) khi chạy backend
+    Storage.prototype.getItem = function (key) {
         if (this === window.localStorage) {
-            scheduleSave(key, strVal);
+            return rawGetItem.call(this, physicalKey(String(key)));
         }
+        return rawGetItem.call(this, key);
+    };
+
+    Storage.prototype.setItem = function (key, value) {
+        const k = String(key);
+        const strVal = String(value);
+        if (this === window.localStorage) {
+            rawSetItem.call(this, physicalKey(k), strVal);
+            scheduleSave(k, strVal);
+            return;
+        }
+        rawSetItem.call(this, k, strVal);
     };
 
     Storage.prototype.removeItem = function (key) {
-        rawRemoveItem.call(this, key);
+        const k = String(key);
         if (this === window.localStorage) {
-            scheduleSave(key, null);
+            rawRemoveItem.call(this, physicalKey(k));
+            scheduleSave(k, null);
+            return;
         }
+        rawRemoveItem.call(this, k);
     };
 
-    // 3. Hàm làm mới dữ liệu chủ động sau khi đăng nhập / đăng ký / đăng xuất
+    // 3. Làm mới dữ liệu từ máy chủ (dùng sau đăng nhập, đăng xuất hoặc khi tab khác vừa cập nhật)
     async function refreshFromServer(dispatchEvents = true) {
         if (!serverMode) return null;
         try {
@@ -193,13 +266,39 @@
         }
     }
 
-    // 4. Đồng bộ nền đa thiết bị (polling mỗi 2.5 giây khi có kết nối backend)
+    // 4. Đợi toàn bộ thay đổi đang xếp hàng được lưu xác nhận vào SQLite (báo lỗi thật nếu thất bại)
+    async function flushNow() {
+        if (!serverMode) return null;
+        if (Object.keys(pendingUpdates).length) {
+            return await sendPendingToServer();
+        }
+        return await lastFlushPromise;
+    }
+
+    function notifyAuthChange() {
+        if (channel) {
+            channel.postMessage({ type: 'auth-changed', scope: SCOPE });
+        }
+    }
+
+    // 5. Đồng bộ tức thì giữa các tab cùng trình duyệt qua BroadcastChannel + polling mỗi 1.5s cho đa thiết bị
+    if (channel) {
+        channel.onmessage = ev => {
+            if (!serverMode || flushScheduled || activeFlushes > 0) return;
+            if (ev.data?.type === 'updated' && (ev.data.version || 0) > currentVersion) {
+                refreshFromServer(true);
+            } else if (ev.data?.type === 'auth-changed' && ev.data.scope === SCOPE) {
+                refreshFromServer(true);
+            }
+        };
+    }
+
     function pollRemoteChanges() {
-        if (!serverMode || flushScheduled || document.hidden) return;
+        if (!serverMode || flushScheduled || activeFlushes > 0 || document.hidden) return;
         fetch('/api/version', { credentials: 'same-origin', cache: 'no-store' })
             .then(r => (r.ok ? r.json() : null))
             .then(info => {
-                if (info && typeof info.version === 'number' && info.version > currentVersion) {
+                if (info && typeof info.version === 'number' && info.version > currentVersion && !flushScheduled && activeFlushes === 0) {
                     return refreshFromServer(true);
                 }
             })
@@ -210,14 +309,16 @@
         scope: SCOPE,
         get serverMode() { return serverMode; },
         refresh: refreshFromServer,
+        flush: flushNow,
+        notifyAuthChange,
         clearSensitiveLocalCache
     };
 
     window.addEventListener('load', () => {
         if (serverMode) {
             setTimeout(() => {
-                setInterval(pollRemoteChanges, 2500);
-            }, 1800);
+                setInterval(pollRemoteChanges, 1500);
+            }, 1000);
         }
         try {
             console.log('%cDỪNG LẠI!', 'color:#b42318;font-size:28px;font-weight:700;');

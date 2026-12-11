@@ -103,7 +103,10 @@ function dongBoDanhSachTheoKhoa(storageKey, defaults, idField) {
         }
     });
 
-    luuDuLieu(storageKey, mergedItems);
+    const nextJson = JSON.stringify(mergedItems);
+    if (localStorage.getItem(storageKey) !== nextJson) {
+        localStorage.setItem(storageKey, nextJson);
+    }
 }
 
 function donSachTrangThaiPhongMau() {
@@ -261,11 +264,22 @@ async function xuLyDangNhapAdmin(e) {
 }
 
 async function dangXuat() {
+    let preservedOtherSession = false;
     if (window.SSASync?.serverMode) {
         try {
-            await fetch('/api/auth/staff/logout', { method: 'POST', credentials: 'same-origin' });
+            const res = await fetch('/api/auth/staff/logout', {
+                method: 'POST',
+                credentials: 'same-origin',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ userId: currentStaff?.MaNV || '' })
+            });
+            const data = await res.json().catch(() => ({}));
+            preservedOtherSession = Boolean(data?.preservedOtherSession);
         } catch {}
-        window.SSASync.clearSensitiveLocalCache?.();
+        if (!preservedOtherSession) {
+            window.SSASync.clearSensitiveLocalCache?.();
+            window.SSASync.notifyAuthChange?.();
+        }
     }
     xoaPhienAdmin();
     window.location.reload();
@@ -337,7 +351,10 @@ function capNhatHeaderActions(tabName) {
     `;
 }
 
-function lamMoiTabHienTai() {
+async function lamMoiTabHienTai() {
+    if (window.SSASync?.serverMode && typeof window.SSASync.refresh === 'function') {
+        await window.SSASync.refresh(false);
+    }
     chuyenTab(activeTab);
 }
 

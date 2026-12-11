@@ -1,7 +1,17 @@
 const guestPms = HotelPMS.create(localStorage);
 async function guestWrite(run) {
-    if (navigator.locks) return navigator.locks.request('ssa-pms-write', run);
-    return run();
+    const execute = async () => {
+        if (window.SSASync?.serverMode && typeof window.SSASync.refresh === 'function') {
+            await window.SSASync.refresh(false);
+        }
+        const out = await run();
+        if (window.SSASync?.serverMode && typeof window.SSASync.flush === 'function') {
+            await window.SSASync.flush();
+        }
+        return out;
+    };
+    if (navigator.locks) return navigator.locks.request('ssa-pms-write', execute);
+    return execute();
 }
 
 const DEFAULT_DAILY_LIMITS = { LP_KING: 10, LP_TWIN: 8, LP_SUITE: 5 };
@@ -536,6 +546,9 @@ xuLyDatPhong = async function (e) {
         }));
         if (usedPromoCode) {
             xoaVoucherKhoiTaiKhoan(usedPromoCode, user);
+            if (window.SSASync?.serverMode && typeof window.SSASync.flush === 'function') {
+                await window.SSASync.flush().catch(() => {});
+            }
             if (window.maKhuyenMaiDangChon?.code === usedPromoCode) {
                 window.maKhuyenMaiDangChon = null;
             }

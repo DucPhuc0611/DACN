@@ -41,8 +41,21 @@ function closePmsDialog() {
 }
 
 async function pmsWrite(run) {
-    if (navigator.locks) return navigator.locks.request('ssa-pms-write', () => run());
-    return run();
+    const execute = async () => {
+        if (window.SSASync?.serverMode && typeof window.SSASync.refresh === 'function') {
+            const fresh = await window.SSASync.refresh(false);
+            if (fresh && fresh.authRequired) {
+                throw new Error('Phiên đăng nhập nhân viên đã hết hạn. Vui lòng đăng nhập lại.');
+            }
+        }
+        const out = await run();
+        if (window.SSASync?.serverMode && typeof window.SSASync.flush === 'function') {
+            await window.SSASync.flush();
+        }
+        return out;
+    };
+    if (navigator.locks) return navigator.locks.request('ssa-pms-write', execute);
+    return execute();
 }
 
 function pmsForm(title, fields, submit, description = '') {
@@ -698,11 +711,12 @@ function pmsAction(action, bid) {
 
     if (action === 'reserve') {
         const approvedPromos = d.extra.promotions.filter(x => x.status === 'Đã duyệt');
+        const defaultStart = d.extra.businessDate > pms.today() ? d.extra.businessDate : pms.today();
         return pmsForm('Lập phiếu đặt phòng tại quầy', [
             field('customer', 'Khách hàng', 'select', '', d.customers.map(c => opt(c.MaKH, `${c.HoTen} (${c.SDT || c.MaKH})`))),
             field('type', 'Hạng phòng', 'select', '', d.types.map(t => opt(t.MaLoaiPhong, `${t.TenLoai} · ${moneyLabel(t.GiaTieuChuan)}/đêm`))),
-            field('start', 'Ngày nhận phòng', 'date', d.extra.businessDate),
-            field('end', 'Ngày trả phòng', 'date', HotelPMS.nextDay(d.extra.businessDate)),
+            field('start', 'Ngày nhận phòng', 'date', defaultStart),
+            field('end', 'Ngày trả phòng', 'date', HotelPMS.nextDay(defaultStart)),
             field('count', 'Số phòng', 'number', 1),
             field('guests', 'Số khách mỗi phòng', 'number', 1),
             field('promo', 'Mã khuyến mãi đã duyệt (tùy chọn)', 'select', '', [opt('', '-- Không áp dụng --'), ...approvedPromos.map(x => opt(x.code, `${x.code} (-${x.percent}% · ${x.type})`))], false),
@@ -1150,7 +1164,7 @@ window.addEventListener('DOMContentLoaded', () => {
 });
 
 window.addEventListener('storage', e => {
-    if (currentStaff && !document.getElementById('pms-dialog')?.open && ['Phong', 'PhieuDatPhong', 'SSA_Workflows_v1', 'SuCoKyThuat'].includes(e.key)) {
+    if (currentStaff && !document.getElementById('pms-dialog')?.open && ['Phong', 'PhieuDatPhong', 'KhachHang', 'SSA_Workflows_v1', 'SuCoKyThuat'].includes(e.key)) {
         refreshPms();
     }
 });

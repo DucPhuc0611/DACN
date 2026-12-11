@@ -622,6 +622,7 @@ function updateScopedStorage(updates, scope, session) {
                 const incoming = safeParseMaybeString(v, null);
                 if (!Array.isArray(incoming)) continue;
                 const existing = parseKey('NhanVien', []);
+                if (!incoming.length && existing.length) continue;
                 const existingMap = new Map(existing.map(s => [s.MaNV, s]));
                 const merged = incoming.map(s => {
                     const prev = existingMap.get(s.MaNV);
@@ -635,6 +636,7 @@ function updateScopedStorage(updates, scope, session) {
                 const incoming = safeParseMaybeString(v, null);
                 if (!Array.isArray(incoming)) continue;
                 const existing = parseKey('KhachHang', []);
+                if (!incoming.length && existing.length) continue;
                 const existingMap = new Map(existing.map(c => [c.MaKH, c]));
                 const merged = incoming.map(c => {
                     const prev = existingMap.get(c.MaKH);
@@ -642,6 +644,34 @@ function updateScopedStorage(updates, scope, session) {
                     return { ...c, password: rawPwd };
                 });
                 upsert.run('KhachHang', JSON.stringify(merged), now);
+                continue;
+            }
+            if (k === 'LoaiPhong' || k === 'Phong') {
+                const incoming = safeParseMaybeString(v, null);
+                if (!Array.isArray(incoming)) continue;
+                const existing = parseKey(k, []);
+                if (!incoming.length && existing.length) continue;
+                upsert.run(k, JSON.stringify(incoming), now);
+                continue;
+            }
+            if (k === 'PhieuDatPhong') {
+                const incoming = safeParseMaybeString(v, null);
+                if (!Array.isArray(incoming)) continue;
+                const cleaned = incoming.filter(b =>
+                    b &&
+                    b.MaPDP &&
+                    !String(b.MaPDP).startsWith('OCC-') &&
+                    b.MaKH !== 'OTHER' &&
+                    b.MaKH !== 'VERIFIED'
+                );
+                upsert.run('PhieuDatPhong', JSON.stringify(cleaned), now);
+                continue;
+            }
+            if (k === 'SuCoKyThuat') {
+                const incoming = safeParseMaybeString(v, null);
+                if (!Array.isArray(incoming)) continue;
+                const cleaned = incoming.filter(i => i && i.MaSC && !String(i.MaSC).startsWith('BLK-'));
+                upsert.run('SuCoKyThuat', JSON.stringify(cleaned), now);
                 continue;
             }
             const raw = typeof v === 'string' ? v : JSON.stringify(v);
@@ -667,7 +697,19 @@ function updateScopedStorage(updates, scope, session) {
 
             for (const b of incomingBookings) {
                 if (!b || b.MaKH !== myId || !b.MaPDP || existingIds.has(b.MaPDP)) continue;
+                if (b.TrangThai && b.TrangThai !== 'Chờ nhận phòng') continue;
                 if (!serverRooms.has(b.MaPhong)) continue;
+                const hasOverlap = serverBookings.some(ex =>
+                    ex.MaPhong === b.MaPhong &&
+                    (ex.TrangThai === 'Chờ nhận phòng' || ex.TrangThai === 'Đã nhận phòng') &&
+                    String(ex.NgayNhanDuKien) < String(b.NgayTraDuKien) &&
+                    String(b.NgayNhanDuKien) < String(ex.NgayTraDuKien)
+                );
+                if (hasOverlap) {
+                    const conflictErr = new Error(`Phòng ${b.MaPhong} vừa có khách khác giữ chỗ trong khoảng ngày này. Vui lòng chọn lại.`);
+                    conflictErr.statusCode = 409;
+                    throw conflictErr;
+                }
                 const sanitized = {
                     ...b,
                     MaKH: myId,

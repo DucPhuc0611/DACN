@@ -164,7 +164,10 @@ function dongBoDanhSachTheoKhoa(storageKey, defaults, idField) {
         }
     });
 
-    luuDuLieu(storageKey, mergedItems);
+    const nextJson = JSON.stringify(mergedItems);
+    if (localStorage.getItem(storageKey) !== nextJson) {
+        localStorage.setItem(storageKey, nextJson);
+    }
 }
 
 function dongBoDuLieuMau() {
@@ -928,6 +931,7 @@ async function xuLyDangXuat() {
     localStorage.removeItem('CurrentUser');
     if (window.SSASync?.serverMode) {
         await window.SSASync.refresh(false);
+        window.SSASync.notifyAuthChange?.();
     }
     checkLoginStatus();
     taiDuLieuProfile();
