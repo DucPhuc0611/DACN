@@ -116,17 +116,17 @@ const DEFAULT_ROOMS = [
     { MaPhong: 'P102', MaLoaiPhong: 'LP_KING', TrangThaiVeSinh: ROOM_READY },
     { MaPhong: 'P103', MaLoaiPhong: 'LP_KING', TrangThaiVeSinh: ROOM_READY },
     { MaPhong: 'P104', MaLoaiPhong: 'LP_KING', TrangThaiVeSinh: ROOM_READY },
-    { MaPhong: 'P105', MaLoaiPhong: 'LP_KING', TrangThaiVeSinh: 'Chưa dọn' },
+    { MaPhong: 'P105', MaLoaiPhong: 'LP_KING', TrangThaiVeSinh: ROOM_READY },
     { MaPhong: 'P106', MaLoaiPhong: 'LP_KING', TrangThaiVeSinh: ROOM_READY },
     { MaPhong: 'P201', MaLoaiPhong: 'LP_TWIN', TrangThaiVeSinh: ROOM_READY },
-    { MaPhong: 'P202', MaLoaiPhong: 'LP_TWIN', TrangThaiVeSinh: 'Đang sử dụng' },
+    { MaPhong: 'P202', MaLoaiPhong: 'LP_TWIN', TrangThaiVeSinh: ROOM_READY },
     { MaPhong: 'P203', MaLoaiPhong: 'LP_TWIN', TrangThaiVeSinh: ROOM_READY },
     { MaPhong: 'P204', MaLoaiPhong: 'LP_TWIN', TrangThaiVeSinh: ROOM_READY },
-    { MaPhong: 'P205', MaLoaiPhong: 'LP_TWIN', TrangThaiVeSinh: 'Chưa dọn' },
+    { MaPhong: 'P205', MaLoaiPhong: 'LP_TWIN', TrangThaiVeSinh: ROOM_READY },
     { MaPhong: 'P206', MaLoaiPhong: 'LP_TWIN', TrangThaiVeSinh: ROOM_READY },
     { MaPhong: 'P301', MaLoaiPhong: 'LP_SUITE', TrangThaiVeSinh: ROOM_READY },
     { MaPhong: 'P302', MaLoaiPhong: 'LP_SUITE', TrangThaiVeSinh: ROOM_READY },
-    { MaPhong: 'P303', MaLoaiPhong: 'LP_SUITE', TrangThaiVeSinh: 'Chưa dọn' },
+    { MaPhong: 'P303', MaLoaiPhong: 'LP_SUITE', TrangThaiVeSinh: ROOM_READY },
     { MaPhong: 'P304', MaLoaiPhong: 'LP_SUITE', TrangThaiVeSinh: ROOM_READY },
     { MaPhong: 'P401', MaLoaiPhong: 'LP_SUITE', TrangThaiVeSinh: ROOM_READY },
     { MaPhong: 'P402', MaLoaiPhong: 'LP_SUITE', TrangThaiVeSinh: ROOM_READY },
@@ -186,6 +186,25 @@ function dongBoDanhSachTheoKhoa(storageKey, defaults, idField) {
 function dongBoDuLieuMau() {
     dongBoDanhSachTheoKhoa('LoaiPhong', DEFAULT_ROOM_TYPES, 'MaLoaiPhong');
     dongBoDanhSachTheoKhoa('Phong', DEFAULT_ROOMS, 'MaPhong');
+
+    const rooms = docDuLieu('Phong');
+    const bookings = docDuLieu('PhieuDatPhong');
+    const incidents = docDuLieu('SuCoKyThuat');
+    const wf = docDuLieu('SSA_Workflows_v1', null) || {};
+    const hasHistory = bookings.length > 0 || incidents.length > 0 || (Array.isArray(wf.logs) && wf.logs.length > 0);
+    const legacyDirty = new Set(['P105', 'P205', 'P303']);
+    let changed = false;
+    rooms.forEach(room => {
+        const hasStay = bookings.some(b => b.MaPhong === room.MaPhong && b.TrangThai === 'Đã nhận phòng');
+        if (room.TrangThaiVeSinh === 'Đang sử dụng' && !hasStay) {
+            room.TrangThaiVeSinh = ROOM_READY;
+            changed = true;
+        } else if (!hasHistory && legacyDirty.has(room.MaPhong) && room.TrangThaiVeSinh === 'Chưa dọn') {
+            room.TrangThaiVeSinh = ROOM_READY;
+            changed = true;
+        }
+    });
+    if (changed) luuDuLieu('Phong', rooms);
 }
 
 // ==========================================

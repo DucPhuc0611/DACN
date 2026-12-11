@@ -68,17 +68,17 @@ const SEED_DATA = () => ({
         { MaPhong: 'P102', MaLoaiPhong: 'LP_KING', TrangThaiVeSinh: 'Sẵn Sàng Đón Khách' },
         { MaPhong: 'P103', MaLoaiPhong: 'LP_KING', TrangThaiVeSinh: 'Sẵn Sàng Đón Khách' },
         { MaPhong: 'P104', MaLoaiPhong: 'LP_KING', TrangThaiVeSinh: 'Sẵn Sàng Đón Khách' },
-        { MaPhong: 'P105', MaLoaiPhong: 'LP_KING', TrangThaiVeSinh: 'Chưa dọn' },
+        { MaPhong: 'P105', MaLoaiPhong: 'LP_KING', TrangThaiVeSinh: 'Sẵn Sàng Đón Khách' },
         { MaPhong: 'P106', MaLoaiPhong: 'LP_KING', TrangThaiVeSinh: 'Sẵn Sàng Đón Khách' },
         { MaPhong: 'P201', MaLoaiPhong: 'LP_TWIN', TrangThaiVeSinh: 'Sẵn Sàng Đón Khách' },
-        { MaPhong: 'P202', MaLoaiPhong: 'LP_TWIN', TrangThaiVeSinh: 'Đang sử dụng' },
+        { MaPhong: 'P202', MaLoaiPhong: 'LP_TWIN', TrangThaiVeSinh: 'Sẵn Sàng Đón Khách' },
         { MaPhong: 'P203', MaLoaiPhong: 'LP_TWIN', TrangThaiVeSinh: 'Sẵn Sàng Đón Khách' },
         { MaPhong: 'P204', MaLoaiPhong: 'LP_TWIN', TrangThaiVeSinh: 'Sẵn Sàng Đón Khách' },
-        { MaPhong: 'P205', MaLoaiPhong: 'LP_TWIN', TrangThaiVeSinh: 'Chưa dọn' },
+        { MaPhong: 'P205', MaLoaiPhong: 'LP_TWIN', TrangThaiVeSinh: 'Sẵn Sàng Đón Khách' },
         { MaPhong: 'P206', MaLoaiPhong: 'LP_TWIN', TrangThaiVeSinh: 'Sẵn Sàng Đón Khách' },
         { MaPhong: 'P301', MaLoaiPhong: 'LP_SUITE', TrangThaiVeSinh: 'Sẵn Sàng Đón Khách' },
         { MaPhong: 'P302', MaLoaiPhong: 'LP_SUITE', TrangThaiVeSinh: 'Sẵn Sàng Đón Khách' },
-        { MaPhong: 'P303', MaLoaiPhong: 'LP_SUITE', TrangThaiVeSinh: 'Chưa dọn' },
+        { MaPhong: 'P303', MaLoaiPhong: 'LP_SUITE', TrangThaiVeSinh: 'Sẵn Sàng Đón Khách' },
         { MaPhong: 'P304', MaLoaiPhong: 'LP_SUITE', TrangThaiVeSinh: 'Sẵn Sàng Đón Khách' },
         { MaPhong: 'P401', MaLoaiPhong: 'LP_SUITE', TrangThaiVeSinh: 'Sẵn Sàng Đón Khách' },
         { MaPhong: 'P402', MaLoaiPhong: 'LP_SUITE', TrangThaiVeSinh: 'Sẵn Sàng Đón Khách' },
@@ -265,6 +265,37 @@ function ensureSeedCustomers() {
     }
 }
 
+function ensureCleanRoomStates() {
+    const rooms = parseKey('Phong', []);
+    if (!Array.isArray(rooms) || !rooms.length) return;
+    const bookings = parseKey('PhieuDatPhong', []);
+    const incidents = parseKey('SuCoKyThuat', []);
+    const extra = parseKey('SSA_Workflows_v1', {}) || {};
+    const hasHistory = (Array.isArray(bookings) && bookings.length > 0)
+        || (Array.isArray(incidents) && incidents.length > 0)
+        || (Array.isArray(extra.logs) && extra.logs.length > 0);
+    const legacyDirty = new Set(['P105', 'P205', 'P303']);
+    let changed = false;
+
+    for (const room of rooms) {
+        const hasStay = Array.isArray(bookings) && bookings.some(b => b.MaPhong === room.MaPhong && b.TrangThai === 'Đã nhận phòng');
+        if (room.TrangThaiVeSinh === 'Đang sử dụng' && !hasStay) {
+            room.TrangThaiVeSinh = 'Sẵn Sàng Đón Khách';
+            changed = true;
+        } else if (!hasHistory && legacyDirty.has(room.MaPhong) && room.TrangThaiVeSinh === 'Chưa dọn') {
+            room.TrangThaiVeSinh = 'Sẵn Sàng Đón Khách';
+            changed = true;
+        }
+    }
+
+    if (changed) {
+        const now = new Date().toISOString();
+        db.prepare('INSERT OR REPLACE INTO HeThongLuuTru (Khoa, GiaTriJson, CapNhatLuc) VALUES (?, ?, ?)')
+            .run('Phong', JSON.stringify(rooms), now);
+        stateVersion += 1;
+    }
+}
+
 function openDB() {
     if (db) return db;
     fs.mkdirSync(path.dirname(DB_FILE), { recursive: true });
@@ -276,6 +307,7 @@ function openDB() {
         resetToSeed();
     } else {
         ensureSeedCustomers();
+        ensureCleanRoomStates();
         syncRelationalTables();
     }
     return db;
