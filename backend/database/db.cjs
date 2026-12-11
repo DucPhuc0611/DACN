@@ -36,6 +36,14 @@ const SEED_DATA = () => ({
             HoTen: 'Hoàng Gia Đức Phúc',
             SDT: '0901234567',
             Email: 'phuc@hutech.edu.vn'
+        },
+        {
+            MaKH: 'KH02',
+            username: 'long',
+            password: '123',
+            HoTen: 'Đặng Ngọc Kim Long',
+            SDT: '0971616851',
+            Email: 'q8.kimlong@gmail.com'
         }
     ],
     NhanVien: [
@@ -234,6 +242,29 @@ function syncToSqlServer(data) {
     } catch {}
 }
 
+function ensureSeedCustomers() {
+    const seedCustomers = SEED_DATA().KhachHang;
+    const current = parseKey('KhachHang', []);
+    if (!Array.isArray(current)) return;
+    let changed = false;
+    for (const sc of seedCustomers) {
+        const exists = current.some(c =>
+            c.MaKH === sc.MaKH ||
+            String(c.username || '').toLowerCase() === String(sc.username || '').toLowerCase()
+        );
+        if (!exists) {
+            current.push(sc);
+            changed = true;
+        }
+    }
+    if (changed) {
+        const now = new Date().toISOString();
+        db.prepare('INSERT OR REPLACE INTO HeThongLuuTru (Khoa, GiaTriJson, CapNhatLuc) VALUES (?, ?, ?)')
+            .run('KhachHang', JSON.stringify(current), now);
+        stateVersion += 1;
+    }
+}
+
 function openDB() {
     if (db) return db;
     fs.mkdirSync(path.dirname(DB_FILE), { recursive: true });
@@ -244,6 +275,7 @@ function openDB() {
     if (!count) {
         resetToSeed();
     } else {
+        ensureSeedCustomers();
         syncRelationalTables();
     }
     return db;

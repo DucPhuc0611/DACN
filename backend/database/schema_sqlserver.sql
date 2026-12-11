@@ -156,7 +156,8 @@ GO
 -- =====================================================================
 
 INSERT INTO KHACHHANG (MaKH, HoTen, NgaySinh, SoGiayTo, SDT, Email, TaiKhoan, MatKhau) VALUES
-('KH01', N'Hoàng Gia Đức Phúc', '2005-11-06', '079205001720', '0901234567', 'phuc@hutech.edu.vn', 'phuc', '123');
+('KH01', N'Hoàng Gia Đức Phúc', '2005-11-06', '079205001720', '0901234567', 'phuc@hutech.edu.vn', 'phuc', '123'),
+('KH02', N'Đặng Ngọc Kim Long', '1999-01-01', '079203001234', '0971616851', 'q8.kimlong@gmail.com', 'long', '123');
 
 INSERT INTO NHANVIEN (MaNV, HoTen, PhongBan, ChucDanh, MatKhau) VALUES
 ('NV01',        N'Ban Giám Đốc',          N'Quản Trị',    'admin',       '123'),
