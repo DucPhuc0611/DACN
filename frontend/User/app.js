@@ -297,17 +297,33 @@ let sapXepHangPhong = 'default';
 let chiHienPhongPhuHop = false;
 
 function hienThiTrangKhachHang() {
-    const bookingEl = document.getElementById('booking');
     const navEl = document.querySelector('.site-nav');
-    if (!bookingEl || !navEl) return;
-    const bookingTop = bookingEl.getBoundingClientRect().top;
+    if (!navEl) return;
     const navHeight = navEl.offsetHeight;
-    const dangDatPhong = bookingTop <= navHeight + 30;
-    ['nav-home', 'nav-booking'].forEach(id => {
-        const active = (id === 'nav-booking') === dangDatPhong;
-        const link = document.getElementById(id);
+    const sections = [
+        { sectionId: 'home', linkId: 'nav-home' },
+        { sectionId: 'booking', linkId: 'nav-booking' },
+        { sectionId: 'services-dining', linkId: 'nav-services' },
+        { sectionId: 'amenities', linkId: 'nav-amenities' },
+        { sectionId: 'reviews', linkId: 'nav-reviews' },
+        { sectionId: 'location', linkId: 'nav-location' }
+    ];
+    let activeLinkId = 'nav-home';
+    const atBottom = window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 4;
+    if (atBottom) {
+        activeLinkId = 'nav-location';
+    } else {
+        for (const item of sections) {
+            const el = document.getElementById(item.sectionId);
+            if (el && el.getBoundingClientRect().top <= navHeight + 48) {
+                activeLinkId = item.linkId;
+            }
+        }
+    }
+    sections.forEach(({ linkId }) => {
+        const link = document.getElementById(linkId);
         if (!link) return;
-        if (active) link.setAttribute('aria-current', 'page');
+        if (linkId === activeLinkId) link.setAttribute('aria-current', 'page');
         else link.removeAttribute('aria-current');
     });
 }

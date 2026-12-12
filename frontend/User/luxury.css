@@ -79,8 +79,14 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 .site-toast[hidden] { display: none; }
 .site-toast.is-error { background: #8f241c; border-color: #6d1913; }
 
-/* Navigation Bar — flat hairline border, zero shadow */
+/* Navigation Bar — sticky at top, flat hairline border, zero shadow */
 .site-nav {
+    position: sticky;
+    top: 0;
+    left: 0;
+    right: 0;
+    z-index: 40;
+    width: 100%;
     background: #ffffff;
     border-bottom: 1px solid var(--line);
 }
@@ -1748,6 +1754,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 
 @media (max-width: 760px) {
     .section-shell { width: min(100% - 32px, 1220px); }
+    .section-anchor, #amenities, #reviews, #location, #offers, #services-dining { scroll-margin-top: 132px; }
     .site-nav-inner { min-height: 68px; padding-block: 10px; }
     .primary-links { order: 3; width: 100%; flex-wrap: wrap; justify-content: flex-start; gap: 6px 16px !important; border-top: 1px solid var(--line); padding-top: 8px; }
     .primary-links a { font-size: 13px; }
