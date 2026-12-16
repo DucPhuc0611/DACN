@@ -1273,7 +1273,9 @@ function renderAiMonitorCard(data) {
     if (engineEl) {
         engineEl.textContent = data.engine === 'gemini'
             ? `Gemini AI (${data.model || 'flash'})`
-            : 'Giám sát quy tắc (chưa gắn GEMINI_API_KEY)';
+            : data.geminiConfigured
+                ? `Dự phòng cục bộ (${data.fallbackReason || 'Gemini tạm gián đoạn'})`
+                : 'Giám sát quy tắc (chưa gắn GEMINI_API_KEY)';
         engineEl.className = 'ai-badge ' + (data.engine === 'gemini' ? 'is-safe' : 'is-attention');
     }
     if (healthEl) {
@@ -1340,7 +1342,11 @@ async function loadAiNightAuditBrief() {
             box.innerHTML = `<div class="ai-brief-box"><p class="pms-note" style="margin:0;">${esc(data.message || 'Chưa có kỳ khóa sổ.')}</p></div>`;
             return;
         }
-        const badgeText = data.engine === 'gemini' ? `Gemini AI (${data.model || 'flash'})` : 'Rule Engine (chưa gắn GEMINI_API_KEY)';
+        const badgeText = data.engine === 'gemini'
+            ? `Gemini AI (${data.model || 'flash'})`
+            : data.geminiConfigured
+                ? `Dự phòng cục bộ (${data.fallbackReason || 'Gemini tạm gián đoạn'})`
+                : 'Rule Engine (chưa gắn GEMINI_API_KEY)';
         box.innerHTML = `
             <div class="ai-brief-box">
                 <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px;margin-bottom:8px;">
