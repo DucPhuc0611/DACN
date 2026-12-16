@@ -8,6 +8,7 @@ const RATE_WINDOW_MS = 15 * 60 * 1000; // 15 phút
 const RATE_MAX_ATTEMPTS = 10;
 
 const loginAttempts = new Map();
+const rateBuckets = new Map();
 
 function isPasswordHashed(value) {
     return typeof value === 'string' && value.startsWith('scrypt$') && value.split('$').length === 3;
@@ -104,12 +105,18 @@ function getRequestHost(req) {
 }
 
 function getClientIp(req) {
-    return String(req.headers['x-forwarded-for'] || req.socket?.remoteAddress || 'unknown')
-        .split(',')[0]
-        .trim();
+    const xff = String(req.headers['x-forwarded-for'] || '').trim();
+    if (xff) {
+        const parts = xff.split(',').map(s => s.trim()).filter(Boolean);
+        // Dùng hop đầu tiên nếu qua 1 proxy, hoặc fallback socket khi rỗng
+        if (parts.length) return parts[0];
+    }
+    return String(req.socket?.remoteAddress || 'unknown').trim();
 }
 
 function isSameOriginRequest(req) {
+    const fetchSite = String(req.headers['sec-fetch-site'] || '').trim().toLowerCase();
+    if (fetchSite === 'cross-site') return false;
     const expectedHost = getRequestHost(req);
     if (!expectedHost) return true;
     const origin = req.headers.origin;
@@ -131,7 +138,7 @@ function isSameOriginRequest(req) {
     return true;
 }
 
-function checkRateLimit(key) {
+function checkRateLimit(key, maxAttempts = RATE_MAX_ATTEMPTS) {
     const now = Date.now();
     const rec = loginAttempts.get(key);
     if (!rec) return { allowed: true, retryAfterSec: 0 };
@@ -139,13 +146,13 @@ function checkRateLimit(key) {
         loginAttempts.delete(key);
         return { allowed: true, retryAfterSec: 0 };
     }
-    if (rec.count >= RATE_MAX_ATTEMPTS) {
+    if (rec.count >= maxAttempts) {
         return { allowed: false, retryAfterSec: Math.max(1, Math.ceil((rec.resetAt - now) / 1000)) };
     }
     return { allowed: true, retryAfterSec: 0 };
 }
 
-function recordLoginFailure(key) {
+function recordLoginFailure(key, windowMs = RATE_WINDOW_MS) {
     const now = Date.now();
     if (loginAttempts.size > 5000) {
         for (const [k, v] of loginAttempts.entries()) {
@@ -154,7 +161,7 @@ function recordLoginFailure(key) {
     }
     const rec = loginAttempts.get(key);
     if (!rec || now > rec.resetAt) {
-        loginAttempts.set(key, { count: 1, resetAt: now + RATE_WINDOW_MS });
+        loginAttempts.set(key, { count: 1, resetAt: now + windowMs });
     } else {
         rec.count += 1;
     }
@@ -164,11 +171,32 @@ function clearLoginFailures(key) {
     loginAttempts.delete(key);
 }
 
+function consumeRateLimit(bucketName, key, maxAttempts = 20, windowMs = RATE_WINDOW_MS) {
+    const now = Date.now();
+    const composite = `${bucketName}|${key}`;
+    if (rateBuckets.size > 5000) {
+        for (const [k, v] of rateBuckets.entries()) {
+            if (now > v.resetAt) rateBuckets.delete(k);
+        }
+    }
+    let rec = rateBuckets.get(composite);
+    if (!rec || now > rec.resetAt) {
+        rec = { count: 0, resetAt: now + windowMs };
+        rateBuckets.set(composite, rec);
+    }
+    if (rec.count >= maxAttempts) {
+        return { allowed: false, retryAfterSec: Math.max(1, Math.ceil((rec.resetAt - now) / 1000)) };
+    }
+    rec.count += 1;
+    return { allowed: true, retryAfterSec: 0 };
+}
+
 function applySecurityHeaders(req, res, options = {}) {
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('X-Frame-Options', 'DENY');
     res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
-    res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=(), payment=()');
+    const cameraPolicy = options.allowCamera ? 'camera=(self)' : 'camera=()';
+    res.setHeader('Permissions-Policy', `${cameraPolicy}, microphone=(), geolocation=(), payment=()`);
     res.setHeader('X-Permitted-Cross-Domain-Policies', 'none');
     res.setHeader('Cross-Origin-Opener-Policy', 'same-origin');
     if (isHttpsRequest(req)) {
@@ -183,6 +211,7 @@ function applySecurityHeaders(req, res, options = {}) {
                 "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
                 "font-src 'self' https://fonts.gstatic.com data:",
                 "img-src 'self' data: blob: https:",
+                "media-src 'self' blob:",
                 "connect-src 'self'",
                 "frame-src https://www.google.com https://maps.google.com",
                 "object-src 'none'",
@@ -225,6 +254,7 @@ module.exports = {
     checkRateLimit,
     recordLoginFailure,
     clearLoginFailures,
+    consumeRateLimit,
     applySecurityHeaders,
     stripCustomerSecrets,
     stripStaffSecrets

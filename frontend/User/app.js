@@ -898,6 +898,11 @@ async function xuLyDangKy(e) {
         return;
     }
 
+    if (password.length < 6 || password.length > 100) {
+        hienLoiDangKy('Mật khẩu phải từ 6 đến 100 ký tự.');
+        return;
+    }
+
     if (password !== confirmPassword) {
         hienLoiDangKy('Mật khẩu nhập lại chưa khớp.');
         return;

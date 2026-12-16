@@ -95,7 +95,7 @@ function pmsForm(title, fields, submit, description = '') {
     if (!dialog.open) dialog.showModal();
 }
 
-// UC 1.2: Form Check-in có Quét giấy tờ OCR (mô phỏng) + Hành lý tùy chọn
+// UC 1.2: Form Check-in có Quét giấy tờ AI OCR (Upload ảnh / Camera) + Hành lý tùy chọn
 function pmsCheckInForm(bid) {
     const d = pms.load();
     const b = d.bookings.find(x => x.MaPDP === bid);
@@ -106,13 +106,23 @@ function pmsCheckInForm(bid) {
         <h2>Làm thủ tục nhận phòng</h2>
         <p class="pms-note">Phiếu <strong>${esc(b.MaPDP)}</strong> · Phòng <strong>${esc(b.MaPhong)}</strong> · Khách: <strong>${esc(customer?.HoTen || b.MaKH)}</strong> (${esc(b.NgayNhanDuKien)} → ${esc(b.NgayTraDuKien)})</p>
         <div class="pms-ocr-box">
-            <strong style="font-size:13px;color:#1f332b;">Quét giấy tờ tùy thân OCR (mô phỏng)</strong>
-            <p>Tải ảnh CCCD / Hộ chiếu hoặc bấm quét OCR mô phỏng để tự điền thông tin. Lễ tân bắt buộc đối chiếu và chỉnh sửa trước khi xác nhận nhận phòng.</p>
+            <strong style="font-size:13px;color:#1f332b;">Quét giấy tờ tùy thân AI OCR (CCCD / Hộ chiếu)</strong>
+            <p>Tải ảnh hoặc chụp trực tiếp từ camera để AI trích xuất thông tin và đối chiếu trùng khớp tên người đặt phòng (ảnh chỉ xử lý trong RAM, không lưu trữ).</p>
             <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;">
-                <input type="file" id="ocr-file-input" accept="image/*" style="font-size:12px;max-width:260px;">
-                <button type="button" class="pms-btn" id="btn-run-ocr">Quét OCR mô phỏng</button>
+                <input type="file" id="ocr-file-input" accept="image/jpeg,image/png,image/webp" style="font-size:12px;max-width:250px;">
+                <button type="button" class="pms-btn" id="btn-open-camera">Mở camera</button>
+                <button type="button" class="pms-btn primary" id="btn-run-ocr">Quét AI OCR</button>
             </div>
+            <div id="ocr-camera-box" class="ai-ocr-camera" hidden>
+                <video id="ocr-video" class="ai-ocr-video" autoplay playsinline muted></video>
+                <div class="pms-actions" style="margin:0;">
+                    <button type="button" class="pms-btn primary" id="btn-snap-camera">Chụp ảnh giấy tờ</button>
+                    <button type="button" class="pms-btn" id="btn-close-camera">Tắt camera</button>
+                </div>
+            </div>
+            <img id="ocr-preview-img" class="ai-ocr-preview" alt="Ảnh giấy tờ xem trước" hidden>
             <p id="ocr-status-msg" style="color:#1d6342;font-weight:500;" hidden></p>
+            <div id="ocr-match-msg" hidden></div>
         </div>
         <form class="pms-form">
             <div class="pms-error" hidden role="alert"></div>
@@ -138,21 +148,153 @@ function pmsCheckInForm(bid) {
                 <button class="pms-btn" type="button" id="pms-cancel">Đóng</button>
             </div>
         </form>`;
-    dialog.querySelector('#pms-cancel').onclick = closePmsDialog;
-    dialog.querySelector('#btn-run-ocr').onclick = () => {
-        const file = dialog.querySelector('#ocr-file-input').files?.[0];
-        const sampleId = customer?.SoGiayTo || ('07920' + String(Date.now()).slice(-7));
-        dialog.querySelector('#ci-identity').value = sampleId;
-        dialog.querySelector('#ci-nationality').value = file && /pass|pp|en|us|jp/i.test(file.name) ? 'Quốc tế (Hộ chiếu)' : 'Việt Nam';
-        dialog.querySelector('#ci-ocr-used').value = '1';
-        const status = dialog.querySelector('#ocr-status-msg');
-        status.hidden = false;
-        status.textContent = file
-            ? `Đã quét OCR từ tệp "${file.name}". Vui lòng đối chiếu số giấy tờ và quốc tịch bên dưới trước khi xác nhận.`
-            : 'Đã trích xuất thông tin mẫu bằng OCR mô phỏng. Vui lòng đối chiếu và chỉnh sửa trực tiếp nếu có sai lệch.';
+
+    let activeStream = null;
+    let selectedOcrImage = null;
+
+    const cameraBox = dialog.querySelector('#ocr-camera-box');
+    const videoEl = dialog.querySelector('#ocr-video');
+    const previewImg = dialog.querySelector('#ocr-preview-img');
+    const statusEl = dialog.querySelector('#ocr-status-msg');
+    const matchEl = dialog.querySelector('#ocr-match-msg');
+
+    const stopOcrCamera = () => {
+        if (activeStream) {
+            activeStream.getTracks().forEach(t => t.stop());
+            activeStream = null;
+        }
+        if (videoEl) videoEl.srcObject = null;
+        if (cameraBox) cameraBox.hidden = true;
     };
+
+    dialog.onclose = stopOcrCamera;
+    dialog.querySelector('#pms-cancel').onclick = () => {
+        stopOcrCamera();
+        closePmsDialog();
+    };
+    dialog.querySelector('#btn-close-camera').onclick = stopOcrCamera;
+
+    dialog.querySelector('#ocr-file-input').onchange = event => {
+        const file = event.target.files?.[0];
+        if (!file) return;
+        if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type)) {
+            statusEl.hidden = false;
+            statusEl.style.color = '#9c2b23';
+            statusEl.textContent = 'Chỉ hỗ trợ ảnh JPEG, PNG hoặc WebP.';
+            event.target.value = '';
+            return;
+        }
+        if (file.size > 4 * 1024 * 1024) {
+            statusEl.hidden = false;
+            statusEl.style.color = '#9c2b23';
+            statusEl.textContent = 'Ảnh vượt quá giới hạn 4MB. Vui lòng chọn ảnh nhẹ hơn.';
+            event.target.value = '';
+            return;
+        }
+        const reader = new FileReader();
+        reader.onload = () => {
+            const dataUrl = String(reader.result || '');
+            selectedOcrImage = { imageBase64: dataUrl, mimeType: file.type, fileName: file.name };
+            previewImg.src = dataUrl;
+            previewImg.hidden = false;
+            statusEl.hidden = false;
+            statusEl.style.color = '#1f332b';
+            statusEl.textContent = `Đã nạp ảnh "${file.name}". Bấm "Quét AI OCR" để trích xuất thông tin.`;
+            matchEl.hidden = true;
+        };
+        reader.readAsDataURL(file);
+    };
+
+    dialog.querySelector('#btn-open-camera').onclick = async () => {
+        if (!navigator.mediaDevices?.getUserMedia) {
+            statusEl.hidden = false;
+            statusEl.style.color = '#9c2b23';
+            statusEl.textContent = 'Trình duyệt hoặc môi trường hiện tại không hỗ trợ camera. Hãy tải ảnh từ máy.';
+            return;
+        }
+        stopOcrCamera();
+        try {
+            activeStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' }, audio: false });
+            videoEl.srcObject = activeStream;
+            cameraBox.hidden = false;
+        } catch {
+            statusEl.hidden = false;
+            statusEl.style.color = '#9c2b23';
+            statusEl.textContent = 'Không thể truy cập camera (chưa cấp quyền hoặc không tìm thấy thiết bị).';
+        }
+    };
+
+    dialog.querySelector('#btn-snap-camera').onclick = () => {
+        if (!videoEl.videoWidth || !videoEl.videoHeight) return;
+        const scale = Math.min(1, 1280 / videoEl.videoWidth);
+        const canvas = document.createElement('canvas');
+        canvas.width = Math.round(videoEl.videoWidth * scale);
+        canvas.height = Math.round(videoEl.videoHeight * scale);
+        const ctx = canvas.getContext('2d');
+        ctx.drawImage(videoEl, 0, 0, canvas.width, canvas.height);
+        const dataUrl = canvas.toDataURL('image/jpeg', 0.88);
+        selectedOcrImage = { imageBase64: dataUrl, mimeType: 'image/jpeg', fileName: 'camera-capture.jpg' };
+        previewImg.src = dataUrl;
+        previewImg.hidden = false;
+        stopOcrCamera();
+        statusEl.hidden = false;
+        statusEl.style.color = '#1f332b';
+        statusEl.textContent = 'Đã chụp ảnh từ camera. Bấm "Quét AI OCR" để trích xuất thông tin.';
+        matchEl.hidden = true;
+    };
+
+    dialog.querySelector('#btn-run-ocr').onclick = async () => {
+        if (!selectedOcrImage) {
+            statusEl.hidden = false;
+            statusEl.style.color = '#9c2b23';
+            statusEl.textContent = 'Vui lòng chọn ảnh CCCD/Hộ chiếu hoặc chụp từ camera trước khi bấm Quét AI OCR.';
+            return;
+        }
+        const scanBtn = dialog.querySelector('#btn-run-ocr');
+        scanBtn.disabled = true;
+        scanBtn.textContent = 'Đang quét...';
+        statusEl.hidden = false;
+        statusEl.style.color = '#5c655f';
+        statusEl.textContent = 'Đang gửi ảnh qua kênh bảo mật để AI OCR phân tích...';
+        matchEl.hidden = true;
+
+        try {
+            const res = await fetch('/api/ai/ocr-id', {
+                method: 'POST',
+                credentials: 'same-origin',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    ...selectedOcrImage,
+                    expectedGuestName: customer?.HoTen || '',
+                    existingIdentity: customer?.SoGiayTo || ''
+                })
+            });
+            const data = await res.json().catch(() => ({}));
+            if (!res.ok) throw new Error(data.error || 'Quét AI OCR thất bại.');
+
+            if (data.idNumber) dialog.querySelector('#ci-identity').value = data.idNumber;
+            if (data.nationality) dialog.querySelector('#ci-nationality').value = data.nationality;
+            dialog.querySelector('#ci-ocr-used').value = '1';
+
+            const modeLabel = data.engine === 'gemini' ? 'Gemini Vision' : 'OCR kiểm thử cục bộ';
+            statusEl.style.color = '#1d6342';
+            statusEl.textContent = `[${modeLabel}] Loại: ${data.documentType || 'CCCD'} · Họ tên: ${data.fullName || '—'} · Ngày sinh: ${data.dateOfBirth || '—'} (${data.confidence || ''}). ${data.notice || ''}`;
+
+            matchEl.hidden = false;
+            matchEl.className = data.matchStatus === 'mismatch' ? 'ai-match-warn' : 'ai-match-ok';
+            matchEl.textContent = data.matchMessage || '';
+        } catch (err) {
+            statusEl.style.color = '#9c2b23';
+            statusEl.textContent = err.message;
+        } finally {
+            scanBtn.disabled = false;
+            scanBtn.textContent = 'Quét AI OCR';
+        }
+    };
+
     dialog.querySelector('form').onsubmit = async e => {
         e.preventDefault();
+        stopOcrCamera();
         const btn = e.submitter;
         btn.disabled = true;
         const f = Object.fromEntries(new FormData(e.target));
@@ -565,11 +707,13 @@ function renderOperations() {
                 <p class="pms-note">Trước khi khóa ngày, hệ thống kiểm tra toàn bộ hồ sơ chưa hoàn tất (nhận/trả phòng, tạm trú, đơn POS chưa thu), tạo <strong>Snapshot sao lưu</strong>, khóa dữ liệu Read-only và chuyển sang ngày kế tiếp.</p>
                 <div class="pms-actions">
                     ${pmsButton('Khóa sổ &amp; chuyển ngày', 'audit', '', 'audit', 'primary')}
+                    ${pmsButton('Tóm tắt điều hành AI', 'ai-audit-brief', '', 'report')}
                     ${pmsButton('Cấu hình giá / thuế / tín dụng', 'settings', '', 'manage')}
                     ${pmsButton('Xuất báo cáo CSV', 'export-reports', '', 'report')}
                 </div>
                 ${issues.length ? `<ul class="pms-error">${issues.map(x => `<li>${esc(x)}</li>`).join('')}</ul>` : '<p class="pms-success">Không còn hồ sơ mở chặn khóa ngày. Đủ điều kiện tạo Snapshot và chạy Night Audit.</p>'}
-                <p class="pms-note">Bản sao lưu Snapshot đã xác thực: <strong>${snapshots.length}</strong>${snapshots.length ? ` · Gần nhất: <strong>${esc(snapshots.at(-1).id)}</strong> (${esc(snapshots.at(-1).date)})` : ''}</p>`;
+                <p class="pms-note">Bản sao lưu Snapshot đã xác thực: <strong>${snapshots.length}</strong>${snapshots.length ? ` · Gần nhất: <strong>${esc(snapshots.at(-1).id)}</strong> (${esc(snapshots.at(-1).date)})` : ''}</p>
+                <div id="ai-audit-brief-box"></div>`;
 
             body += `<h4>Truy xuất Báo cáo quản lý ngày (Read-only)</h4>
                 <div class="pms-report-toolbar">
@@ -1005,6 +1149,8 @@ function pmsAction(action, bid) {
 
     if (action === 'view-report') return pmsReportDialog(bid);
 
+    if (action === 'ai-audit-brief') return loadAiNightAuditBrief();
+
     if (action === 'export-reports') {
         if (!pms.can(actor, 'report')) throw Error('Không có quyền xuất báo cáo.');
         downloadCSV('bao-cao-quan-ly-ngay.csv', [
@@ -1116,7 +1262,117 @@ taoBaoCaoSuCo = async e => {
 const originalBookingButtons = taoNutDatPhong;
 taoNutDatPhong = b => originalBookingButtons(b) + (b.TrangThai === HotelPMS.S.staying ? `<div class="pms-actions">${pmsButton('Chi tiết nghiệp vụ', 'open-stay', b.MaPDP)}</div>` : '');
 
+let aiMonitorRequestId = 0;
+
+function renderAiMonitorCard(data) {
+    const bodyEl = document.getElementById('dashboard-ai-monitor');
+    const engineEl = document.getElementById('ai-monitor-engine');
+    const healthEl = document.getElementById('ai-monitor-health');
+    if (!bodyEl || !data) return;
+
+    if (engineEl) {
+        engineEl.textContent = data.engine === 'gemini'
+            ? `Gemini AI (${data.model || 'flash'})`
+            : 'Giám sát quy tắc (chưa gắn GEMINI_API_KEY)';
+        engineEl.className = 'ai-badge ' + (data.engine === 'gemini' ? 'is-safe' : 'is-attention');
+    }
+    if (healthEl) {
+        const riskText = data.riskLevel === 'high' ? 'Cảnh báo cao' : data.riskLevel === 'attention' ? 'Cần lưu ý' : 'Ổn định';
+        healthEl.textContent = `${riskText} · ${Number(data.healthScore ?? 100)}/100`;
+        healthEl.className = 'ai-badge ' + (data.riskLevel === 'high' ? 'is-high' : data.riskLevel === 'attention' ? 'is-attention' : 'is-safe');
+    }
+
+    const alertsHtml = Array.isArray(data.alerts) && data.alerts.length
+        ? `<div class="ai-alert-list">${data.alerts.map(a => `
+            <div class="ai-alert-item is-${esc(a.severity || 'low')}">
+                <div class="ai-alert-title"><span class="ai-alert-meta">${esc(a.category || 'Giám sát')}</span>${esc(a.title)}</div>
+                ${a.detail ? `<div class="ai-alert-detail">${esc(a.detail)}</div>` : ''}
+                ${a.action ? `<div class="ai-alert-detail"><strong>Đề xuất:</strong> ${esc(a.action)}</div>` : ''}
+            </div>`).join('')}</div>`
+        : '<p class="pms-success" style="margin-bottom:10px;">Không phát hiện bất thường tài chính, công nợ hay hồ sơ mở trong ngày kinh doanh hiện tại.</p>';
+
+    const recsHtml = Array.isArray(data.recommendations) && data.recommendations.length
+        ? `<div><strong style="font-size:12px;text-transform:uppercase;color:#1f332b;">Khuyến nghị hành động</strong><ul class="ai-rec-list">${data.recommendations.map(r => `<li>${esc(r)}</li>`).join('')}</ul></div>`
+        : '';
+
+    bodyEl.innerHTML = `<div class="ai-summary-box">${esc(data.executiveSummary || '')}</div>${alertsHtml}${recsHtml}`;
+}
+
+async function loadAiMonitor(forceRefresh = false) {
+    if (!currentStaff || !['admin', 'truongca', 'kiemtoan'].includes(currentStaff.ChucDanh)) return;
+    const bodyEl = document.getElementById('dashboard-ai-monitor');
+    if (!bodyEl) return;
+    const reqId = ++aiMonitorRequestId;
+    if (forceRefresh) {
+        bodyEl.innerHTML = '<p class="pms-note">Đang quét và phân tích dữ liệu vận hành...</p>';
+    }
+    try {
+        const res = await fetch('/api/ai/monitor' + (forceRefresh ? '?refresh=1' : ''), {
+            credentials: 'same-origin',
+            cache: 'no-store'
+        });
+        if (reqId !== aiMonitorRequestId) return;
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(data.error || 'Không thể tải phân tích AI Giám sát.');
+        renderAiMonitorCard(data);
+    } catch (err) {
+        if (reqId !== aiMonitorRequestId) return;
+        bodyEl.innerHTML = `<p class="pms-error">${esc(err.message)}</p>`;
+    }
+}
+window.loadAiMonitor = loadAiMonitor;
+
+async function loadAiNightAuditBrief() {
+    const box = document.getElementById('ai-audit-brief-box');
+    if (!box) return;
+    const targetDate = reportLookupDate || document.getElementById('report-lookup-date')?.value || '';
+    box.innerHTML = '<div class="ai-brief-box"><p class="pms-note" style="margin:0;">Đang tạo báo cáo tóm tắt điều hành Night Audit...</p></div>';
+    try {
+        const res = await fetch('/api/ai/night-audit-brief', {
+            method: 'POST',
+            credentials: 'same-origin',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ date: targetDate })
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(data.error || 'Không thể tạo tóm tắt điều hành AI.');
+        if (!data.available) {
+            box.innerHTML = `<div class="ai-brief-box"><p class="pms-note" style="margin:0;">${esc(data.message || 'Chưa có kỳ khóa sổ.')}</p></div>`;
+            return;
+        }
+        const badgeText = data.engine === 'gemini' ? `Gemini AI (${data.model || 'flash'})` : 'Rule Engine (chưa gắn GEMINI_API_KEY)';
+        box.innerHTML = `
+            <div class="ai-brief-box">
+                <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px;margin-bottom:8px;">
+                    <strong style="font-size:15px;color:#1f332b;">${esc(data.headline)}</strong>
+                    <span class="ai-badge ${data.engine === 'gemini' ? 'is-safe' : 'is-attention'}">${esc(badgeText)}</span>
+                </div>
+                <p style="font-size:13px;color:#222c28;margin:0 0 8px;line-height:1.55;">${esc(data.summary)}</p>
+                <div class="ai-brief-grid">
+                    <div class="ai-brief-col">
+                        <h5>Điểm nổi bật KPI</h5>
+                        <ul>${(data.highlights || []).map(x => `<li>${esc(x)}</li>`).join('')}</ul>
+                    </div>
+                    <div class="ai-brief-col">
+                        <h5>Rủi ro &amp; Lưu ý</h5>
+                        <ul>${(data.risks || []).map(x => `<li>${esc(x)}</li>`).join('')}</ul>
+                    </div>
+                    <div class="ai-brief-col">
+                        <h5>Hành động ca kế tiếp</h5>
+                        <ul>${(data.nextDayActions || []).map(x => `<li>${esc(x)}</li>`).join('')}</ul>
+                    </div>
+                </div>
+            </div>`;
+    } catch (err) {
+        box.innerHTML = `<div class="ai-brief-box"><p class="pms-error" style="margin:0;">${esc(err.message)}</p></div>`;
+    }
+}
+
 document.addEventListener('click', e => {
+    if (e.target.id === 'btn-refresh-ai-monitor') {
+        loadAiMonitor(true);
+        return;
+    }
     if (e.target.id === 'btn-lookup-report') {
         const input = document.getElementById('report-lookup-date');
         if (input?.value) {

@@ -295,7 +295,7 @@ function apDungPhanQuyen(fallbackStaff = null) {
     document.getElementById('staff-name').innerText = currentStaff.HoTen || currentStaff.ChucDanh || 'Nhân viên';
     document.getElementById('staff-role').innerText = currentStaff.PhongBan || currentStaff.ChucDanh || '';
 
-    document.querySelectorAll('.role-admin, .role-letan, .role-truongca, .role-buongphong, .role-kythuat').forEach(element => {
+    document.querySelectorAll('.role-admin, .role-letan, .role-truongca, .role-buongphong, .role-kythuat, .role-kiemtoan, .role-phucvu, .role-thungan, .role-giamsattang, .role-hanhly').forEach(element => {
         if (!element.classList.contains('role-all')) element.classList.add('hidden');
     });
     document.querySelectorAll(`.role-${currentStaff.ChucDanh}`).forEach(element => element.classList.remove('hidden'));
@@ -417,6 +417,9 @@ function veDashboard() {
 
     veDashboardBookings();
     veDashboardIncidents();
+    if (typeof window.loadAiMonitor === 'function') {
+        window.loadAiMonitor(false);
+    }
 }
 
 function veDashboardBookings() {
@@ -524,13 +527,13 @@ function taoNutDatPhong(booking) {
     if (booking.TrangThai === BOOKING_PENDING) {
         return `
         <div class="flex flex-col gap-2">
-            <button onclick="checkIn('${booking.MaPDP}', '${booking.MaPhong}')" class="bg-[#1f332b] text-white px-3 py-1.5 text-xs hover:bg-[#8b6d43]">Tiếp nhận Check-in</button>
-            <button onclick="huyDatPhong('${booking.MaPDP}')" class="bg-[#fdf2f1] text-[#9c2b23] px-3 py-1.5 text-xs border border-[#e4c1be] hover:bg-[#f9e3e1]">Hủy đặt phòng</button>
+            <button type="button" data-booking-action="checkin" data-pdp="${escapeHTML(booking.MaPDP)}" data-room="${escapeHTML(booking.MaPhong)}" class="bg-[#1f332b] text-white px-3 py-1.5 text-xs hover:bg-[#8b6d43]">Tiếp nhận Check-in</button>
+            <button type="button" data-booking-action="cancel" data-pdp="${escapeHTML(booking.MaPDP)}" class="bg-[#fdf2f1] text-[#9c2b23] px-3 py-1.5 text-xs border border-[#e4c1be] hover:bg-[#f9e3e1]">Hủy đặt phòng</button>
         </div>`;
     }
 
     if (booking.TrangThai === BOOKING_CHECKED_IN) {
-        return `<button onclick="checkOut('${booking.MaPhong}')" class="bg-[#9c2b23] text-white px-3 py-1.5 text-xs hover:bg-[#7d211b]">Tất toán / Trả phòng</button>`;
+        return `<button type="button" data-booking-action="checkout" data-room="${escapeHTML(booking.MaPhong)}" class="bg-[#9c2b23] text-white px-3 py-1.5 text-xs hover:bg-[#7d211b]">Tất toán / Trả phòng</button>`;
     }
 
     return '<span class="text-gray-400 italic text-xs">Đã xử lý</span>';
@@ -746,9 +749,10 @@ function veBangSuCoKyThuat() {
 }
 
 function taoNutSuCoKyThuat(incident) {
+    const scId = escapeHTML(incident.MaSC);
     if (incident.TrangThai === INCIDENT_REPORTED) {
         if (coQuyenKyThuat()) {
-            return `<button onclick="baoQuanLySuCo('${incident.MaSC}')" class="bg-[#1f332b] text-white px-3 py-1.5 text-xs hover:bg-[#8b6d43]">Kỹ thuật báo quản lý</button>`;
+            return `<button type="button" data-incident-action="report-manager" data-sc="${scId}" class="bg-[#1f332b] text-white px-3 py-1.5 text-xs hover:bg-[#8b6d43]">Kỹ thuật báo quản lý</button>`;
         }
 
         return '<span class="text-gray-400 italic text-xs">Chờ kỹ thuật báo quản lý</span>';
@@ -756,7 +760,7 @@ function taoNutSuCoKyThuat(incident) {
 
     if (incident.TrangThai === INCIDENT_MANAGER_REPORTED) {
         if (coQuyenQuanLy()) {
-            return `<button onclick="duyetSuaChuaSuCo('${incident.MaSC}')" class="bg-[#1f332b] text-white px-3 py-1.5 text-xs hover:bg-[#8b6d43]">Quản lý duyệt sửa</button>`;
+            return `<button type="button" data-incident-action="approve" data-sc="${scId}" class="bg-[#1f332b] text-white px-3 py-1.5 text-xs hover:bg-[#8b6d43]">Quản lý duyệt sửa</button>`;
         }
 
         return '<span class="text-gray-400 italic text-xs">Chờ quản lý duyệt sửa</span>';
@@ -764,7 +768,7 @@ function taoNutSuCoKyThuat(incident) {
 
     if (incident.TrangThai === INCIDENT_APPROVED) {
         if (coQuyenKyThuat()) {
-            return `<button onclick="batDauSuaChuaSuCo('${incident.MaSC}')" class="bg-[#8b6d43] text-white px-3 py-1.5 text-xs hover:bg-[#1f332b]">Bắt đầu sửa chữa</button>`;
+            return `<button type="button" data-incident-action="start" data-sc="${scId}" class="bg-[#8b6d43] text-white px-3 py-1.5 text-xs hover:bg-[#1f332b]">Bắt đầu sửa chữa</button>`;
         }
 
         return '<span class="text-gray-400 italic text-xs">Đã duyệt, chờ kỹ thuật sửa</span>';
@@ -772,7 +776,7 @@ function taoNutSuCoKyThuat(incident) {
 
     if (incident.TrangThai === INCIDENT_REPAIRING) {
         if (coQuyenKyThuat()) {
-            return `<button onclick="baoDaSuaXongSuCo('${incident.MaSC}')" class="bg-[#1f332b] text-white px-3 py-1.5 text-xs hover:bg-[#8b6d43]">Báo đã sửa xong</button>`;
+            return `<button type="button" data-incident-action="fixed" data-sc="${scId}" class="bg-[#1f332b] text-white px-3 py-1.5 text-xs hover:bg-[#8b6d43]">Báo đã sửa xong</button>`;
         }
 
         return '<span class="text-gray-400 italic text-xs">Kỹ thuật đang sửa</span>';
@@ -781,8 +785,8 @@ function taoNutSuCoKyThuat(incident) {
     if (incident.TrangThai === INCIDENT_FIXED) {
         if (coQuyenQuanLy()) {
             return `<div class="flex flex-col gap-1.5">
-                <button onclick="xacNhanHoanTatSuCo('${incident.MaSC}')" class="bg-[#1d6342] text-white px-3 py-1.5 text-xs hover:bg-[#164b32]">Xác nhận hoàn tất</button>
-                <button onclick="tuChoiSuaChuaSuCo('${incident.MaSC}')" class="bg-[#fdf2f1] text-[#9c2b23] border border-[#e4c1be] px-3 py-1.5 text-xs hover:bg-[#f9e3e1]">Từ chối — Yêu cầu sửa lại</button>
+                <button type="button" data-incident-action="complete" data-sc="${scId}" class="bg-[#1d6342] text-white px-3 py-1.5 text-xs hover:bg-[#164b32]">Xác nhận hoàn tất</button>
+                <button type="button" data-incident-action="reject" data-sc="${scId}" class="bg-[#fdf2f1] text-[#9c2b23] border border-[#e4c1be] px-3 py-1.5 text-xs hover:bg-[#f9e3e1]">Từ chối — Yêu cầu sửa lại</button>
             </div>`;
         }
 
@@ -906,6 +910,30 @@ function veBangKhachHang() {
 document.getElementById('login-form')?.addEventListener('submit', xuLyDangNhapAdmin);
 
 window.addEventListener('DOMContentLoaded', () => {
+    document.getElementById('table-bookings')?.addEventListener('click', event => {
+        const btn = event.target.closest('button[data-booking-action]');
+        if (!btn) return;
+        const action = btn.dataset.bookingAction;
+        if (action === 'checkin') checkIn(btn.dataset.pdp, btn.dataset.room);
+        else if (action === 'cancel') huyDatPhong(btn.dataset.pdp);
+        else if (action === 'checkout') checkOut(btn.dataset.room);
+    });
+
+    document.getElementById('table-incidents')?.addEventListener('click', event => {
+        const btn = event.target.closest('button[data-incident-action]');
+        if (!btn) return;
+        const sc = btn.dataset.sc;
+        const handlers = {
+            'report-manager': baoQuanLySuCo,
+            approve: duyetSuaChuaSuCo,
+            start: batDauSuaChuaSuCo,
+            fixed: baoDaSuaXongSuCo,
+            complete: xacNhanHoanTatSuCo,
+            reject: tuChoiSuaChuaSuCo
+        };
+        handlers[btn.dataset.incidentAction]?.(sc);
+    });
+
     initAdminDB();
 
     if (docPhienAdmin()) {

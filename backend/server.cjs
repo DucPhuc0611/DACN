@@ -4,6 +4,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const db = require('./database/db.cjs');
 const sec = require('./security.cjs');
+const ai = require('./ai.cjs');
 
 const feRoot = path.resolve(__dirname, '../frontend');
 const userHtmlFile = path.join(feRoot, 'User', 'index.html');
@@ -80,14 +81,14 @@ function rewriteAdminHtml(html) {
         .replace(/src="rooms\.js(?:\?[^"]*)?"/g, 'src="/assets/pms-rooms.js"');
 }
 
-function serveHtmlPage(req, res, filePath, transform) {
+function serveHtmlPage(req, res, filePath, transform, options = {}) {
     fs.readFile(filePath, 'utf8', (error, html) => {
         if (error) {
             sec.applySecurityHeaders(req, res, { isHtml: false });
             res.writeHead(500).end('Service unavailable');
             return;
         }
-        sec.applySecurityHeaders(req, res, { isHtml: true });
+        sec.applySecurityHeaders(req, res, { isHtml: true, allowCamera: Boolean(options.allowCamera) });
         res.writeHead(200, {
             'Content-Type': 'text/html; charset=utf-8',
             'Cache-Control': 'no-store'
@@ -116,25 +117,60 @@ function serveStaticFile(req, res, filePath, cacheControl = 'no-store') {
     });
 }
 
-function readJsonBody(req) {
+function readJsonBody(req, maxBytes = 2 * 1024 * 1024) {
     return new Promise((resolve, reject) => {
-        let raw = '';
+        const chunks = [];
+        let total = 0;
+        let aborted = false;
         req.on('data', chunk => {
-            raw += chunk;
-            if (raw.length > 5 * 1024 * 1024) {
-                reject(new Error('Payload too large'));
+            if (aborted) return;
+            total += chunk.length;
+            if (total > maxBytes) {
+                aborted = true;
+                const err = new Error('Dữ liệu gửi lên vượt quá dung lượng cho phép.');
+                err.statusCode = 413;
+                reject(err);
                 req.destroy();
+                return;
             }
+            chunks.push(chunk);
         });
         req.on('end', () => {
+            if (aborted) return;
             try {
+                const raw = Buffer.concat(chunks).toString('utf8');
                 resolve(raw ? JSON.parse(raw) : {});
-            } catch (e) {
+            } catch {
                 reject(new Error('Dữ liệu JSON không hợp lệ.'));
             }
         });
-        req.on('error', reject);
+        req.on('error', err => {
+            if (!aborted) reject(err);
+        });
     });
+}
+
+let aiMonitorCache = { version: -1, at: 0, payload: null };
+
+function buildAiState() {
+    const scoped = db.getScopedStorage('admin', { scope: 'admin', role: 'admin' });
+    const parse = (k, fallback) => {
+        try {
+            return scoped.items?.[k] ? JSON.parse(scoped.items[k]) : fallback;
+        } catch {
+            return fallback;
+        }
+    };
+    return {
+        version: scoped.version,
+        customers: parse('KhachHang', []),
+        types: parse('LoaiPhong', []),
+        rooms: parse('Phong', []),
+        bookings: parse('PhieuDatPhong', []),
+        incidents: parse('SuCoKyThuat', []),
+        extra: parse('SSA_Workflows_v1', {}),
+        reviews: parse('SSA_Reviews_v1', [])
+    };
 }
 
 function getSessions(req) {
@@ -190,37 +226,47 @@ const server = http.createServer(async (req, res) => {
 
     if (pathname === '/api/auth/customer/login' && req.method === 'POST') {
         try {
-            const body = await readJsonBody(req);
+            const body = await readJsonBody(req, 64 * 1024);
             const username = String(body.username || '').trim().toLowerCase();
             const rateKey = `${sec.getClientIp(req)}|guest|${username}`;
-            const limit = sec.checkRateLimit(rateKey);
-            if (!limit.allowed) {
-                sendJson(req, res, 429, { error: `Quá nhiều lần đăng nhập sai. Vui lòng thử lại sau ${limit.retryAfterSec} giây.` });
+            const acctKey = `acct|guest|${username}`;
+            const ipLimit = sec.checkRateLimit(rateKey, 10);
+            const acctLimit = sec.checkRateLimit(acctKey, 15);
+            if (!ipLimit.allowed || !acctLimit.allowed) {
+                const waitSec = Math.max(ipLimit.retryAfterSec, acctLimit.retryAfterSec);
+                sendJson(req, res, 429, { error: `Quá nhiều lần đăng nhập sai. Vui lòng thử lại sau ${waitSec} giây.` });
                 return;
             }
             const user = db.authenticateCustomer(username, body.password);
             if (!user) {
                 sec.recordLoginFailure(rateKey);
+                sec.recordLoginFailure(acctKey);
                 sendJson(req, res, 401, { error: 'Tên đăng nhập hoặc mật khẩu không đúng.' });
                 return;
             }
             sec.clearLoginFailures(rateKey);
+            sec.clearLoginFailures(acctKey);
             const token = db.createSession('guest', user);
             sendJson(req, res, 200, { user }, { 'Set-Cookie': sec.buildSessionCookie(sec.GUEST_COOKIE, token, req) });
         } catch (err) {
-            sendJson(req, res, 400, { error: err.message });
+            sendJson(req, res, err.statusCode || 400, { error: err.message });
         }
         return;
     }
 
     if (pathname === '/api/auth/customer/register' && req.method === 'POST') {
         try {
-            const body = await readJsonBody(req);
+            const regLimit = sec.consumeRateLimit('register', sec.getClientIp(req), 10, 60 * 60 * 1000);
+            if (!regLimit.allowed) {
+                sendJson(req, res, 429, { error: `Bạn đã đăng ký quá nhiều lần. Vui lòng thử lại sau ${regLimit.retryAfterSec} giây.` });
+                return;
+            }
+            const body = await readJsonBody(req, 64 * 1024);
             const user = db.registerCustomer(body);
             const token = db.createSession('guest', user);
             sendJson(req, res, 201, { user }, { 'Set-Cookie': sec.buildSessionCookie(sec.GUEST_COOKIE, token, req) });
         } catch (err) {
-            sendJson(req, res, 400, { error: err.message });
+            sendJson(req, res, err.statusCode || 400, { error: err.message });
         }
         return;
     }
@@ -234,25 +280,30 @@ const server = http.createServer(async (req, res) => {
 
     if (pathname === '/api/auth/staff/login' && req.method === 'POST') {
         try {
-            const body = await readJsonBody(req);
+            const body = await readJsonBody(req, 64 * 1024);
             const username = String(body.username || '').trim().toLowerCase();
             const rateKey = `${sec.getClientIp(req)}|staff|${username}`;
-            const limit = sec.checkRateLimit(rateKey);
-            if (!limit.allowed) {
-                sendJson(req, res, 429, { error: `Quá nhiều lần đăng nhập sai. Vui lòng thử lại sau ${limit.retryAfterSec} giây.` });
+            const acctKey = `acct|staff|${username}`;
+            const ipLimit = sec.checkRateLimit(rateKey, 10);
+            const acctLimit = sec.checkRateLimit(acctKey, 15);
+            if (!ipLimit.allowed || !acctLimit.allowed) {
+                const waitSec = Math.max(ipLimit.retryAfterSec, acctLimit.retryAfterSec);
+                sendJson(req, res, 429, { error: `Quá nhiều lần đăng nhập sai. Vui lòng thử lại sau ${waitSec} giây.` });
                 return;
             }
             const staff = db.authenticateStaff(username, body.password);
             if (!staff) {
                 sec.recordLoginFailure(rateKey);
+                sec.recordLoginFailure(acctKey);
                 sendJson(req, res, 401, { error: 'Sai tên đăng nhập hoặc mật khẩu nhân viên.' });
                 return;
             }
             sec.clearLoginFailures(rateKey);
+            sec.clearLoginFailures(acctKey);
             const token = db.createSession('admin', staff);
             sendJson(req, res, 200, { staff }, { 'Set-Cookie': sec.buildSessionCookie(sec.STAFF_COOKIE, token, req) });
         } catch (err) {
-            sendJson(req, res, 400, { error: err.message });
+            sendJson(req, res, err.statusCode || 400, { error: err.message });
         }
         return;
     }
@@ -331,6 +382,106 @@ const server = http.createServer(async (req, res) => {
         return;
     }
 
+    // =========================================================
+    // AI SUPERVISION, NIGHT AUDIT BRIEF & OCR API
+    // =========================================================
+    if (pathname === '/api/ai/status' && req.method === 'GET') {
+        const sessions = getSessions(req);
+        if (!sessions.staff) {
+            sendJson(req, res, 401, { error: 'Cần đăng nhập nhân viên.' });
+            return;
+        }
+        sendJson(req, res, 200, {
+            geminiEnabled: ai.isGeminiEnabled(),
+            model: ai.getModelName()
+        });
+        return;
+    }
+
+    if (pathname === '/api/ai/monitor' && req.method === 'GET') {
+        const sessions = getSessions(req);
+        if (!sessions.staff) {
+            sendJson(req, res, 401, { error: 'Cần đăng nhập quản trị để dùng AI Giám sát.' });
+            return;
+        }
+        if (!['admin', 'truongca', 'kiemtoan'].includes(sessions.staff.role)) {
+            sendJson(req, res, 403, { error: 'Chỉ Admin, Trưởng ca hoặc Kiểm toán được truy cập AI Giám sát vận hành.' });
+            return;
+        }
+        const limit = sec.consumeRateLimit('ai-monitor', sessions.staff.userId || sec.getClientIp(req), 30);
+        if (!limit.allowed) {
+            sendJson(req, res, 429, { error: `Vượt giới hạn gọi AI Giám sát. Thử lại sau ${limit.retryAfterSec} giây.` });
+            return;
+        }
+        const forceRefresh = parsedUrl.searchParams.get('refresh') === '1';
+        const state = buildAiState();
+        const nowMs = Date.now();
+        if (!forceRefresh && aiMonitorCache.payload && aiMonitorCache.version === state.version && (nowMs - aiMonitorCache.at) < 60000) {
+            sendJson(req, res, 200, aiMonitorCache.payload);
+            return;
+        }
+        const result = await ai.analyzeOperations(state);
+        aiMonitorCache = { version: state.version, at: nowMs, payload: result };
+        sendJson(req, res, 200, result);
+        return;
+    }
+
+    if (pathname === '/api/ai/night-audit-brief' && req.method === 'POST') {
+        const sessions = getSessions(req);
+        if (!sessions.staff) {
+            sendJson(req, res, 401, { error: 'Cần đăng nhập quản trị.' });
+            return;
+        }
+        if (!['admin', 'truongca', 'kiemtoan'].includes(sessions.staff.role)) {
+            sendJson(req, res, 403, { error: 'Chỉ Admin, Trưởng ca hoặc Kiểm toán được tạo tóm tắt Night Audit AI.' });
+            return;
+        }
+        const limit = sec.consumeRateLimit('ai-brief', sessions.staff.userId || sec.getClientIp(req), 20);
+        if (!limit.allowed) {
+            sendJson(req, res, 429, { error: `Vượt giới hạn gọi AI tóm tắt. Thử lại sau ${limit.retryAfterSec} giây.` });
+            return;
+        }
+        try {
+            const body = await readJsonBody(req, 16 * 1024);
+            const result = await ai.generateNightAuditBrief(buildAiState(), String(body?.date || '').trim());
+            sendJson(req, res, 200, result);
+        } catch (err) {
+            sendJson(req, res, err.statusCode || 400, { error: err.message });
+        }
+        return;
+    }
+
+    if (pathname === '/api/ai/ocr-id' && req.method === 'POST') {
+        const sessions = getSessions(req);
+        if (!sessions.staff) {
+            sendJson(req, res, 401, { error: 'Cần đăng nhập lễ tân/quản trị để dùng AI OCR.' });
+            return;
+        }
+        if (!['admin', 'letan', 'truongca'].includes(sessions.staff.role)) {
+            sendJson(req, res, 403, { error: 'Chỉ Lễ tân, Trưởng ca hoặc Admin mới được quét giấy tờ OCR.' });
+            return;
+        }
+        const limit = sec.consumeRateLimit('ai-ocr', sessions.staff.userId || sec.getClientIp(req), 20);
+        if (!limit.allowed) {
+            sendJson(req, res, 429, { error: `Quá nhiều lượt quét OCR. Thử lại sau ${limit.retryAfterSec} giây.` });
+            return;
+        }
+        try {
+            const body = await readJsonBody(req, 6 * 1024 * 1024);
+            const result = await ai.extractIdentityDocument({
+                imageBase64: body?.imageBase64,
+                mimeType: body?.mimeType,
+                fileName: body?.fileName,
+                expectedGuestName: body?.expectedGuestName,
+                existingIdentity: body?.existingIdentity
+            });
+            sendJson(req, res, 200, result);
+        } catch (err) {
+            sendJson(req, res, err.statusCode || 400, { error: err.message });
+        }
+        return;
+    }
+
     if (pathname.startsWith('/api/')) {
         sendJson(req, res, 404, { error: 'API không tồn tại.' });
         return;
@@ -354,17 +505,17 @@ const server = http.createServer(async (req, res) => {
 
     // Trang quản trị PMS
     if (isAdminSubdomain && (pathname === '/' || pathname === '/admin' || pathname === '/admin/' || pathname === '/pms' || pathname === '/pms/')) {
-        serveHtmlPage(req, res, adminHtmlFile, rewriteAdminHtml);
+        serveHtmlPage(req, res, adminHtmlFile, rewriteAdminHtml, { allowCamera: true });
         return;
     }
     if (pathname === '/admin' || pathname === '/admin/' || pathname === '/pms' || pathname === '/pms/') {
-        serveHtmlPage(req, res, adminHtmlFile, rewriteAdminHtml);
+        serveHtmlPage(req, res, adminHtmlFile, rewriteAdminHtml, { allowCamera: true });
         return;
     }
 
     // Trang khách hàng phục vụ trực tiếp tại gốc "/" (https://ssahotel.id.vn/)
     if (!isAdminSubdomain && pathname === '/') {
-        serveHtmlPage(req, res, userHtmlFile, rewriteGuestHtml);
+        serveHtmlPage(req, res, userHtmlFile, rewriteGuestHtml, { allowCamera: false });
         return;
     }
 
