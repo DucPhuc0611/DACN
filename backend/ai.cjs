@@ -1,8 +1,10 @@
 'use strict';
+const https = require('node:https');
 
 const ALLOWED_OCR_MIME = new Set(['image/jpeg', 'image/png', 'image/webp']);
 const MAX_OCR_BYTES = 4 * 1024 * 1024;
-const GEMINI_TIMEOUT_MS = 15000;
+const GEMINI_TIMEOUT_MS = 12000;
+let discoveredModelsCache = { at: 0, models: [] };
 
 function getApiKey() {
     return String(process.env.GEMINI_API_KEY || '').trim();
@@ -76,62 +78,164 @@ function extractGeminiAnswerText(responseJson) {
         .trim();
 }
 
+function httpsJsonIpv4(method, urlStr, headers = {}, bodyObj = null, timeoutMs = GEMINI_TIMEOUT_MS) {
+    return new Promise((resolve, reject) => {
+        const u = new URL(urlStr);
+        const payload = bodyObj ? Buffer.from(JSON.stringify(bodyObj), 'utf8') : null;
+        const reqHeaders = { ...headers };
+        if (payload) reqHeaders['Content-Length'] = String(payload.length);
+
+        const req = https.request({
+            protocol: u.protocol,
+            hostname: u.hostname,
+            port: u.port || 443,
+            path: u.pathname + u.search,
+            method,
+            family: 4,
+            headers: reqHeaders
+        }, res => {
+            const chunks = [];
+            res.on('data', c => chunks.push(c));
+            res.on('end', () => {
+                const text = Buffer.concat(chunks).toString('utf8');
+                let json = null;
+                try {
+                    json = text ? JSON.parse(text) : null;
+                } catch {}
+                resolve({ status: res.statusCode || 0, statusMessage: res.statusMessage || '', json, text });
+            });
+        });
+
+        req.setTimeout(timeoutMs, () => {
+            const err = new Error(`Hết thời gian chờ (${Math.round(timeoutMs / 1000)}s)`);
+            err.code = 'ETIMEDOUT';
+            req.destroy(err);
+        });
+        req.on('error', err => reject(err));
+        if (payload) req.write(payload);
+        req.end();
+    });
+}
+
+async function discoverAvailableFlashModels(apiKey) {
+    const now = Date.now();
+    if (discoveredModelsCache.models.length && (now - discoveredModelsCache.at) < 3600000) {
+        return discoveredModelsCache.models;
+    }
+    try {
+        const resp = await httpsJsonIpv4(
+            'GET',
+            'https://generativelanguage.googleapis.com/v1beta/models',
+            { 'x-goog-api-key': apiKey },
+            null,
+            8000
+        );
+        if (resp.status < 200 || resp.status >= 300 || !Array.isArray(resp.json?.models)) return [];
+        const candidates = resp.json.models
+            .filter(m => Array.isArray(m.supportedGenerationMethods) && m.supportedGenerationMethods.includes('generateContent'))
+            .map(m => String(m.name || '').replace(/^models\//, ''))
+            .filter(name => name && !/embedding|imagen|veo|tts|audio|robotics/i.test(name));
+        const rank = name => (/flash-lite|hydrogen/i.test(name) ? 0 : /flash/i.test(name) ? 1 : /pro/i.test(name) ? 3 : 2);
+        candidates.sort((a, b) => rank(a) - rank(b));
+        discoveredModelsCache = { at: now, models: candidates };
+        return candidates;
+    } catch {
+        return [];
+    }
+}
+
+function shouldDisableThinking(model) {
+    const m = String(model || '').toLowerCase();
+    return (m.includes('2.5') || m.includes('flash-latest')) && !m.includes('pro');
+}
+
+async function invokeSingleModel({ apiKey, model, systemInstruction, parts, temperature, disableThinking }) {
+    const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`;
+    const generationConfig = {
+        temperature,
+        responseMimeType: 'application/json'
+    };
+    if (disableThinking) {
+        generationConfig.thinkingConfig = { thinkingBudget: 0 };
+    }
+    const resp = await httpsJsonIpv4(
+        'POST',
+        url,
+        {
+            'Content-Type': 'application/json',
+            'x-goog-api-key': apiKey
+        },
+        {
+            systemInstruction: { parts: [{ text: systemInstruction }] },
+            contents: [{ role: 'user', parts }],
+            generationConfig
+        },
+        GEMINI_TIMEOUT_MS
+    );
+
+    if (resp.status < 200 || resp.status >= 300) {
+        const msg = String(resp.json?.error?.message || resp.statusMessage || '').replace(/AIza[A-Za-z0-9_-]+/g, '[KEY]').trim();
+        return { ok: false, status: resp.status, error: `HTTP ${resp.status}${msg ? ': ' + msg.slice(0, 80) : ''}` };
+    }
+    const answerText = extractGeminiAnswerText(resp.json);
+    const parsed = parseJsonObjectSafe(answerText);
+    if (!parsed) {
+        return { ok: false, status: 200, error: 'JSON không hợp lệ' };
+    }
+    return { ok: true, data: parsed, modelUsed: model, error: '' };
+}
+
 async function callGeminiJson({ systemInstruction, parts, temperature = 0.2 }) {
     const apiKey = getApiKey();
     if (!apiKey) return { ok: false, data: null, modelUsed: '', error: 'Chưa cấu hình GEMINI_API_KEY' };
 
-    const models = getCandidateModels();
-    let lastError = 'Không nhận được phản hồi từ Gemini';
+    const tried = new Set();
+    const errors = [];
+    let authBlocked = false;
 
-    for (const model of models) {
-        const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`;
-        const controller = new AbortController();
-        const timer = setTimeout(() => controller.abort(), GEMINI_TIMEOUT_MS);
-
-        try {
-            const res = await fetch(url, {
-                method: 'POST',
-                signal: controller.signal,
-                headers: {
-                    'Content-Type': 'application/json',
-                    'x-goog-api-key': apiKey
-                },
-                body: JSON.stringify({
-                    systemInstruction: { parts: [{ text: systemInstruction }] },
-                    contents: [{ role: 'user', parts }],
-                    generationConfig: {
-                        temperature,
-                        responseMimeType: 'application/json'
-                    }
-                })
-            });
-
-            if (!res.ok) {
-                const errJson = await res.json().catch(() => null);
-                const msg = String(errJson?.error?.message || res.statusText || '').replace(/AIza[A-Za-z0-9_-]+/g, '[KEY]').trim();
-                lastError = `HTTP ${res.status}${msg ? ': ' + msg.slice(0, 100) : ''}`;
-                if (res.status === 400 && /api[_ ]?key|invalid/i.test(msg)) break;
-                if (res.status === 401 || res.status === 403) break;
-                continue;
+    async function tryModelList(models, maxNewTries = models.length) {
+        let count = 0;
+        for (const model of models) {
+            if (tried.has(model) || count >= maxNewTries) continue;
+            tried.add(model);
+            count += 1;
+            try {
+                const useNoThink = shouldDisableThinking(model);
+                let out = await invokeSingleModel({ apiKey, model, systemInstruction, parts, temperature, disableThinking: useNoThink });
+                if (!out.ok && useNoThink && out.status === 400 && /thinking|unknown name/i.test(out.error)) {
+                    out = await invokeSingleModel({ apiKey, model, systemInstruction, parts, temperature, disableThinking: false });
+                }
+                if (out.ok) return out;
+                errors.push(`${model}:${out.error}`);
+                if ((out.status === 400 && /api[_ ]?key|invalid/i.test(out.error)) || out.status === 401 || out.status === 403) {
+                    authBlocked = true;
+                    break;
+                }
+            } catch (err) {
+                const errTxt = err?.code === 'ETIMEDOUT'
+                    ? `timeout ${GEMINI_TIMEOUT_MS / 1000}s`
+                    : String(err?.message || 'net err').slice(0, 60);
+                errors.push(`${model}:${errTxt}`);
             }
-
-            const raw = await res.json().catch(() => null);
-            const answerText = extractGeminiAnswerText(raw);
-            const parsed = parseJsonObjectSafe(answerText);
-            if (parsed) {
-                return { ok: true, data: parsed, modelUsed: model, error: '' };
-            }
-            lastError = `Model ${model} trả JSON không hợp lệ`;
-        } catch (err) {
-            lastError = err?.name === 'AbortError'
-                ? `Hết thời gian chờ (${GEMINI_TIMEOUT_MS / 1000}s)`
-                : String(err?.message || 'Lỗi kết nối mạng').slice(0, 100);
-        } finally {
-            clearTimeout(timer);
         }
+        return null;
     }
 
-    return { ok: false, data: null, modelUsed: '', error: String(lastError).slice(0, 140) };
+    const primaryOut = await tryModelList(getCandidateModels());
+    if (primaryOut) return primaryOut;
+
+    if (!authBlocked) {
+        const discovered = await discoverAvailableFlashModels(apiKey);
+        const discOut = await tryModelList(discovered, 2);
+        if (discOut) return discOut;
+    }
+
+    return {
+        ok: false,
+        data: null,
+        modelUsed: '',
+        error: (errors.join(' | ') || 'Không gọi được Gemini API').slice(0, 220)
+    };
 }
 
 function calcBookingRoomTotal(b) {
