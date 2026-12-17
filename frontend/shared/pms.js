@@ -229,12 +229,40 @@
             return money(schedule(b).reduce((s, p) => s + nights(p.start, p.end) * p.rate, 0));
         }
 
-        function bill(d, bid) {
+        function trimScheduleForCheckout(b, checkoutDate) {
+            const segments = schedule(b);
+            const sameDay = checkoutDate === b.NgayNhanDuKien;
+            const effectiveEnd = sameDay ? nextDay(checkoutDate) : checkoutDate;
+            const trimmed = segments
+                .filter(s => s.start < effectiveEnd)
+                .map(s => ({ ...s, end: s.end > effectiveEnd ? effectiveEnd : s.end }));
+            const periods = trimmed.length
+                ? trimmed
+                : [{ start: b.NgayNhanDuKien, end: effectiveEnd, rate: Number(b.DonGia || 0), room: b.MaPhong }];
+            return {
+                effectiveEnd,
+                sameDay,
+                early: checkoutDate < b.NgayTraDuKien,
+                periods,
+                roomTotal: money(periods.reduce((s, p) => s + nights(p.start, p.end) * p.rate, 0))
+            };
+        }
+
+        function bill(d, bid, opts = {}) {
             const b = booking(d, bid);
             const fixed = d.extra.invoices.find(x => x.booking === bid);
             if (fixed) return fixed;
             const lines = d.extra.lines.filter(x => x.booking === bid);
-            const base = roomTotal(b);
+            const date = d.extra.businessDate;
+            const useEarlyPreview = Boolean(
+                opts.forCheckout &&
+                b.TrangThai === S.staying &&
+                date >= b.NgayNhanDuKien &&
+                date < b.NgayTraDuKien
+            );
+            const trimmed = useEarlyPreview ? trimScheduleForCheckout(b, date) : null;
+            const periods = trimmed ? trimmed.periods : schedule(b);
+            const base = trimmed ? trimmed.roomTotal : roomTotal(b);
             const service = money(lines.reduce((s, x) => s + x.amount, 0));
             const subtotal = money(base + service);
             const taxRate = b.ThueSuat ?? d.extra.settings.tax;
@@ -244,7 +272,7 @@
                 booking: bid,
                 room: b.MaPhong,
                 customer: b.MaKH,
-                periods: schedule(b),
+                periods,
                 roomTotal: base,
                 service,
                 lines,
@@ -253,7 +281,9 @@
                 total: money(subtotal + tax),
                 deposit,
                 due: money(subtotal + tax - deposit),
-                date: d.extra.businessDate
+                date,
+                earlyCheckout: Boolean(trimmed && trimmed.early),
+                sameDayCheckout: Boolean(trimmed && trimmed.sameDay)
             };
         }
 
@@ -360,7 +390,7 @@
             today,
             recover,
             available: (rid, a, b, except) => available(load(), rid, a, b, except),
-            bill: bid => bill(load(), bid),
+            bill: (bid, opts) => bill(load(), bid, opts),
             quote: p => quote(load(), p),
             promoQuota: (code, date) => {
                 const d = load();
@@ -374,7 +404,7 @@
             const customer = d.customers.find(x => x.MaKH === p.customer);
             if (!customer) throw Error('Khách hàng không tồn tại.');
             if (actor.MaKH && actor.MaKH !== p.customer) throw Error('Không được đặt thay tài khoản khác.');
-            if (p.start < today() || p.start < d.extra.businessDate) throw Error('Ngày nhận phòng đã qua.');
+            if (p.start < d.extra.businessDate) throw Error('Ngày nhận phòng không được trước ngày kinh doanh hiện tại.');
             const n = nights(p.start, p.end);
             const qty = count(p.count || 1);
             const guests = count(p.guests);
@@ -431,7 +461,7 @@
 
         api.editBooking = (actor, bid, p) => transaction(actor, 'Sửa đặt phòng', bid, d => {
             const b = booking(d, bid, S.pending);
-            if (p.start < today() || p.start < d.extra.businessDate) throw Error('Ngày nhận phòng đã qua.');
+            if (p.start < d.extra.businessDate) throw Error('Ngày nhận phòng không được trước ngày kinh doanh hiện tại.');
             const n = nights(p.start, p.end);
             if (!available(d, b.MaPhong, p.start, p.end, bid)) throw Error('Phòng không khả dụng cho lịch mới.');
             if (b.MaKhuyenMai) quote(d, { type: b.MaLoaiPhong, start: p.start, end: p.end, promo: b.MaKhuyenMai, ignoreDailyLimit: true });
@@ -592,6 +622,9 @@
 
         api.departure = (actor, bid, end, reason) => transaction(actor, 'Đổi ngày trả phòng', bid, d => {
             const b = booking(d, bid, S.staying);
+            if (end === b.NgayNhanDuKien) {
+                throw Error('Để trả phòng ngay trong ngày nhận, hãy thực hiện Kiểm phòng trả rồi bấm Tất toán trực tiếp.');
+            }
             nights(b.NgayNhanDuKien, end);
             if (end < d.extra.businessDate) throw Error('Không được thay đổi ngày đã khóa sổ.');
             if (d.bookings.some(x =>
@@ -830,11 +863,29 @@
             b.KiemPhong = { at: clock().toISOString(), by: actor.MaNV, note: text(note, 'kết quả kiểm phòng') };
         }, 'clean');
 
-        // 5.1 & 5.2 UC Tổng hợp chi phí, cấn trừ cọc & Xác nhận thanh toán
+        // 5.1 & 5.2 UC Tổng hợp chi phí, cấn trừ cọc & Xác nhận thanh toán (hỗ trợ trả phòng sớm & trả trong ngày)
         api.checkout = (actor, bid, p) => transaction(actor, 'Tất toán và trả phòng', bid, d => {
             const b = booking(d, bid, S.staying);
             if (!b.KiemPhong) throw Error('Chưa có kết quả kiểm phòng trả.');
-            if (b.NgayTraDuKien !== d.extra.businessDate) throw Error('Chỉ tất toán vào ngày trả đã thỏa thuận.');
+            const date = d.extra.businessDate;
+            if (date < b.NgayNhanDuKien) throw Error('Chưa đến ngày nhận phòng để tất toán.');
+            if (date > b.NgayTraDuKien) throw Error('Đã quá ngày trả phòng dự kiến. Hãy cập nhật ngày trả phòng trước khi tất toán.');
+            if (date < b.NgayTraDuKien) {
+                const trimmed = trimScheduleForCheckout(b, date);
+                const serviceTotal = money(d.extra.lines.filter(x => x.booking === bid).reduce((s, x) => s + x.amount, 0));
+                if (money(trimmed.roomTotal + serviceTotal) < 0) {
+                    throw Error('Trả phòng sớm làm tổng chi phí âm; hãy điều chỉnh lại khoản giảm trừ trước.');
+                }
+                b.LichGia = trimmed.periods;
+                b.NgayTraDuKien = trimmed.effectiveEnd;
+                b.SoDem = nights(b.NgayNhanDuKien, b.NgayTraDuKien);
+                b.TongTienDuKien = trimmed.roomTotal;
+                b.NgayTraThucTe = date;
+                b.TraPhongSom = true;
+                b.TraTrongNgay = trimmed.sameDay;
+            } else {
+                b.NgayTraThucTe = date;
+            }
             const invoice = bill(d, bid);
             if (!p.confirmed) throw Error('Chưa xác nhận tất toán lượt lưu trú.');
             let pay;
@@ -843,7 +894,7 @@
                 pay = {
                     id: id('CT-'),
                     booking: bid,
-                    date: d.extra.businessDate,
+                    date,
                     amount: 0,
                     method: 'Cấn trừ tiền cọc',
                     ref: ''
@@ -852,10 +903,18 @@
                 if (amount(p.amount, true) !== invoice.due) throw Error('Số tiền thu/hoàn không khớp công nợ.');
                 if (!['Tiền mặt', 'Thẻ', 'Chuyển khoản'].includes(p.method)) throw Error('Phương thức thanh toán không hợp lệ.');
                 const ref = ensureUniqueRef(d, p.method, p.ref);
-                pay = { id: id('TT-'), booking: bid, date: d.extra.businessDate, amount: invoice.due, method: p.method, ref };
+                pay = { id: id('TT-'), booking: bid, date, amount: invoice.due, method: p.method, ref };
                 d.extra.payments.push(pay);
             }
-            d.extra.invoices.push({ ...invoice, id: id('HD-'), payment: pay, issuedAt: clock().toISOString() });
+            const issued = {
+                ...invoice,
+                id: id('HD-'),
+                payment: pay,
+                issuedAt: clock().toISOString(),
+                earlyCheckout: Boolean(b.TraPhongSom),
+                sameDayCheckout: Boolean(b.TraTrongNgay)
+            };
+            d.extra.invoices.push(issued);
             b.TrangThai = S.closed;
             b.NgayCheckOut = clock().toISOString();
             b.QuyenMoPhong = null;
@@ -863,7 +922,7 @@
             r.TrangThaiVeSinh = S.dirty;
             r.DND = false;
             r.StayoverInspect = false;
-            return invoice;
+            return issued;
         }, 'checkout');
 
         // 4.2 UC Xử lý sự cố và sửa chữa thiết bị (hỗ trợ từ chối nghiệm thu quay lại Đang sửa chữa)
@@ -1104,11 +1163,15 @@
             const date = d.extra.businessDate;
             if (d.extra.reports.some(x => x.date === date)) throw Error('Ngày này đã khóa sổ.');
             const staying = d.bookings.filter(b => b.TrangThai === S.staying && b.NgayNhanDuKien <= date && b.NgayTraDuKien > date);
+            const sameDayInvoices = d.extra.invoices.filter(inv => inv.date === date && inv.sameDayCheckout);
             let roomRevenue = 0;
             for (const b of staying) {
                 const seg = schedule(b).find(s => s.start <= date && s.end > date);
                 if (!seg) throw Error('Thiếu lịch giá: ' + b.MaPDP);
                 roomRevenue += seg.rate;
+            }
+            for (const inv of sameDayInvoices) {
+                roomRevenue += Number(inv.roomTotal || 0);
             }
             // Tạo và kiểm tra bản sao lưu Snapshot TRƯỚC khi khóa ngày D (Chương 4 Bước 5)
             const snapshot = {
@@ -1134,7 +1197,7 @@
                 .reduce((s, o) => s + o.total, 0);
             const services = money(folioServices + directPosServices);
             const payments = d.extra.payments.filter(x => x.date === date).reduce((s, x) => s + x.amount, 0);
-            const occupied = staying.length;
+            const occupied = new Set([...staying.map(b => b.MaPhong), ...sameDayInvoices.map(inv => inv.room)]).size;
             const totalRooms = d.rooms.length;
             const report = normalizeReportMetrics({
                 id: id('BC-'),

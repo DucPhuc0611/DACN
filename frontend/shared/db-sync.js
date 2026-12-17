@@ -79,9 +79,14 @@
         if (!data) return;
         isHydrating = true;
         const changedKeys = [];
+        let guestSessionCleared = false;
         try {
             if (SCOPE === 'guest') {
                 rawRemoveItem.call(window.localStorage, physicalKey('NhanVien'));
+                if (data.guestAuthenticated === false && rawGetItem.call(window.localStorage, 'CurrentUser') !== null) {
+                    rawRemoveItem.call(window.localStorage, 'CurrentUser');
+                    guestSessionCleared = true;
+                }
             }
             if (SCOPE === 'admin' && data.authRequired) {
                 clearSensitiveLocalCache();
@@ -105,6 +110,10 @@
             }
         } finally {
             isHydrating = false;
+        }
+        if (guestSessionCleared) {
+            if (typeof window.checkLoginStatus === 'function') window.checkLoginStatus();
+            else window.dispatchEvent(new Event('ssa-auth-change'));
         }
         if (dispatchEvents && changedKeys.length) {
             changedKeys.forEach(key => {
@@ -184,10 +193,13 @@
                 const body = await res.json().catch(() => ({}));
                 if (!res.ok) {
                     // Đồng bộ lại từ máy chủ để giao diện không bao giờ lệch với SQLite
-                    await refreshFromServer(true);
+                    await refreshFromServer(true, false);
                     if (res.status === 401 && SCOPE === 'admin') {
                         rawRemoveItem.call(window.sessionStorage, 'CurrentAdminTabSession');
                         document.getElementById('login-screen')?.classList.remove('hidden');
+                    } else if (res.status === 401 && SCOPE === 'guest') {
+                        rawRemoveItem.call(window.localStorage, 'CurrentUser');
+                        if (typeof window.checkLoginStatus === 'function') window.checkLoginStatus();
                     }
                     throw new Error(body.error || `Không thể lưu dữ liệu lên máy chủ (HTTP ${res.status}). Vui lòng đăng nhập lại.`);
                 }
@@ -250,9 +262,16 @@
     };
 
     // 3. Làm mới dữ liệu từ máy chủ (dùng sau đăng nhập, đăng xuất hoặc khi tab khác vừa cập nhật)
-    async function refreshFromServer(dispatchEvents = true) {
+    async function refreshFromServer(dispatchEvents = true, waitPending = true) {
         if (!serverMode) return null;
         try {
+            if (waitPending) {
+                if (Object.keys(pendingUpdates).length) {
+                    await sendPendingToServer().catch(() => {});
+                } else {
+                    await flushChain;
+                }
+            }
             const res = await fetch(`/api/storage?scope=${SCOPE}`, {
                 credentials: 'same-origin',
                 cache: 'no-store'

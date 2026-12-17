@@ -76,8 +76,8 @@ function pmsForm(title, fields, submit, description = '') {
     dialog.querySelector('#pms-cancel').onclick = closePmsDialog;
     dialog.querySelector('form').onsubmit = async e => {
         e.preventDefault();
-        const button = e.submitter;
-        button.disabled = true;
+        const button = e.submitter || e.target?.querySelector('button[type=submit]');
+        if (button) button.disabled = true;
         const data = Object.fromEntries(new FormData(e.target));
         fields.filter(f => f.type === 'checkbox').forEach(f => { data[f.name] = data[f.name] === 'yes'; });
         try {
@@ -89,7 +89,7 @@ function pmsForm(title, fields, submit, description = '') {
             box.hidden = false;
             box.textContent = error.message;
         } finally {
-            button.disabled = false;
+            if (button) button.disabled = false;
         }
     };
     if (!dialog.open) dialog.showModal();
@@ -295,8 +295,8 @@ function pmsCheckInForm(bid) {
     dialog.querySelector('form').onsubmit = async e => {
         e.preventDefault();
         stopOcrCamera();
-        const btn = e.submitter;
-        btn.disabled = true;
+        const btn = e.submitter || e.target?.querySelector('button[type=submit]');
+        if (btn) btn.disabled = true;
         const f = Object.fromEntries(new FormData(e.target));
         try {
             await pmsWrite(() => pms.checkIn(currentStaff, bid, {
@@ -314,7 +314,7 @@ function pmsCheckInForm(bid) {
             box.hidden = false;
             box.textContent = err.message;
         } finally {
-            btn.disabled = false;
+            if (btn) btn.disabled = false;
         }
     };
     if (!dialog.open) dialog.showModal();
@@ -414,8 +414,8 @@ function pmsPosOrderForm() {
     dialog.querySelector('#pms-cancel').onclick = closePmsDialog;
     dialog.querySelector('#pos-order-form').onsubmit = async e => {
         e.preventDefault();
-        const btn = e.submitter;
-        btn.disabled = true;
+        const btn = e.submitter || e.target?.querySelector('button[type=submit]');
+        if (btn) btn.disabled = true;
         try {
             const f = Object.fromEntries(new FormData(e.target));
             const items = [...box.querySelectorAll('.pms-pos-row')].map(row => ({
@@ -437,7 +437,7 @@ function pmsPosOrderForm() {
             alertBox.hidden = false;
             alertBox.textContent = err.message;
         } finally {
-            btn.disabled = false;
+            if (btn) btn.disabled = false;
         }
     };
     if (!dialog.open) dialog.showModal();
@@ -676,11 +676,16 @@ function renderOperations() {
 
     if (operationTab === 'checkout') {
         body = `<h3>Kiểm phòng trả và tất toán hóa đơn</h3>
-            <p class="pms-note">Hỗ trợ đầy đủ 3 trạng thái công nợ sau cấn trừ cọc: <strong>Thu thêm (&gt;0)</strong>, <strong>Hoàn cọc dư (&lt;0)</strong> và <strong>Đã cân bằng (=0 — không tạo giao dịch giả)</strong>.</p>` +
-            pmsTable(['Khách / phòng', 'Kiểm phòng trả', 'Công nợ sau cấn trừ cọc', 'Nghiệp vụ'], bs.map(b => {
-                const inv = pms.bill(b.MaPDP);
+            <p class="pms-note">Hỗ trợ trả phòng đúng hạn, trả phòng sớm hoặc trả ngay trong ngày (Day-use), cùng đủ 3 trạng thái công nợ sau cấn trừ cọc: <strong>Thu thêm (&gt;0)</strong>, <strong>Hoàn cọc dư (&lt;0)</strong> và <strong>Đã cân bằng (=0)</strong>.</p>` +
+            pmsTable(['Khách / phòng', 'Kiểm phòng trả', 'Công nợ tất toán hôm nay', 'Nghiệp vụ'], bs.map(b => {
+                const inv = pms.bill(b.MaPDP, { forCheckout: true });
+                const earlyTag = inv.sameDayCheckout
+                    ? '<br><span class="pms-pill is-warn">Trả trong ngày (1 đêm)</span>'
+                    : inv.earlyCheckout
+                        ? '<br><span class="pms-pill is-warn">Trả phòng sớm</span>'
+                        : '';
                 return [
-                    esc(bookingName(b)) + `<br><span class="pms-note">Ngày trả: ${esc(b.NgayTraDuKien)}</span>`,
+                    esc(bookingName(b)) + `<br><span class="pms-note">Ngày trả dự kiến: ${esc(b.NgayTraDuKien)}</span>` + earlyTag,
                     b.KiemPhong ? `<span class="pms-pill is-ok">Đã kiểm</span><br><span class="pms-note">${esc(b.KiemPhong.note)}</span>` : '<span class="pms-pill is-warn">Chưa kiểm</span>',
                     renderDueBadge(inv.due),
                     `<div class="pms-actions">${pmsButton('Kiểm phòng trả', 'room-check', b.MaPDP, 'clean')}${pmsButton('Xem sổ chi phí', 'invoice', b.MaPDP)}${pmsButton('Tất toán', 'checkout', b.MaPDP, 'checkout', 'primary')}</div>`
@@ -855,7 +860,7 @@ function pmsAction(action, bid) {
 
     if (action === 'reserve') {
         const approvedPromos = d.extra.promotions.filter(x => x.status === 'Đã duyệt');
-        const defaultStart = d.extra.businessDate > pms.today() ? d.extra.businessDate : pms.today();
+        const defaultStart = d.extra.businessDate || pms.today();
         return pmsForm('Lập phiếu đặt phòng tại quầy', [
             field('customer', 'Khách hàng', 'select', '', d.customers.map(c => opt(c.MaKH, `${c.HoTen} (${c.SDT || c.MaKH})`))),
             field('type', 'Hạng phòng', 'select', '', d.types.map(t => opt(t.MaLoaiPhong, `${t.TenLoai} · ${moneyLabel(t.GiaTieuChuan)}/đêm`))),
@@ -1020,21 +1025,27 @@ function pmsAction(action, bid) {
     }
 
     if (action === 'checkout') {
-        const bill = pms.bill(bid);
+        const bill = pms.bill(bid, { forCheckout: true });
+        const checkWarn = b?.KiemPhong ? '' : '⚠ Phòng chưa có kết quả Kiểm phòng trả — hãy bấm "Kiểm phòng trả" trước khi xác nhận tất toán. ';
+        const modePrefix = bill.sameDayCheckout
+            ? 'Trả phòng ngay trong ngày nhận (Day-use — tính 1 đêm đầu). '
+            : bill.earlyCheckout
+                ? `Trả phòng sớm ngày ${bill.date} (tính theo số đêm thực tế đã ở). `
+                : '';
         if (bill.due === 0) {
             return pmsForm('Tất toán lượt lưu trú (Số dư $0.00)', [
                 field('confirmed', 'Xác nhận tiền cọc đã cấn trừ đủ và phát hành Hóa đơn tổng', 'checkbox', false)
-            ], p => pms.checkout(actor, bid, { amount: 0, method: 'Tiền mặt', ref: '', confirmed: p.confirmed }), `Tổng chi phí ${moneyLabel(bill.total)} · Tiền cọc ${moneyLabel(bill.deposit)} · Số tiền còn lại $0.00. Không phát sinh giao dịch thu/hoàn bổ sung.`);
+            ], p => pms.checkout(actor, bid, { amount: 0, method: 'Tiền mặt', ref: '', confirmed: p.confirmed }), `${checkWarn}${modePrefix}Tổng chi phí ${moneyLabel(bill.total)} · Tiền cọc ${moneyLabel(bill.deposit)} · Số tiền còn lại $0.00. Không phát sinh giao dịch thu/hoàn bổ sung.`);
         }
         const actionDesc = bill.due > 0
             ? `Cần thu thêm từ khách: ${moneyLabel(bill.due)}`
             : `Cần hoàn cọc dư cho khách: ${moneyLabel(Math.abs(bill.due))}`;
-        return pmsForm('Tất toán và trả phòng', [
+        return pmsForm(bill.earlyCheckout ? 'Tất toán và trả phòng sớm' : 'Tất toán và trả phòng', [
             field('amount', 'Số tiền thu (+) / hoàn (-) ($)', 'number', bill.due),
             field('method', 'Phương thức thanh toán', 'select', 'Tiền mặt', ['Tiền mặt', 'Thẻ', 'Chuyển khoản'].map(x => opt(x, x))),
             field('ref', 'Mã giao dịch / chuẩn chi (bắt buộc nếu Thẻ hoặc Chuyển khoản)', 'text', '', [], false),
             field('confirmed', 'Đã thu / hoàn tiền thành công', 'checkbox', false)
-        ], p => pms.checkout(actor, bid, p), `Tổng ${moneyLabel(bill.total)} · Cọc ${moneyLabel(bill.deposit)} · ${actionDesc}`);
+        ], p => pms.checkout(actor, bid, p), `${checkWarn}${modePrefix}Tổng ${moneyLabel(bill.total)} · Cọc ${moneyLabel(bill.deposit)} · ${actionDesc}`);
     }
 
     if (action === 'invoice') return pmsInvoice(bid);
@@ -1238,8 +1249,8 @@ capNhatSuCoKyThuat = (iid, to, note) => {
 };
 taoBaoCaoSuCo = async e => {
     e.preventDefault();
-    const button = e.submitter;
-    button.disabled = true;
+    const button = e.submitter || e.target?.querySelector('button[type=submit]');
+    if (button) button.disabled = true;
     try {
         const selected = document.getElementById('incident-room').value;
         const isRoom = pms.load().rooms.some(r => r.MaPhong === selected);
@@ -1255,7 +1266,7 @@ taoBaoCaoSuCo = async e => {
     } catch (error) {
         alert(error.message);
     } finally {
-        button.disabled = false;
+        if (button) button.disabled = false;
     }
 };
 

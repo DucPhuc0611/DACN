@@ -3,6 +3,11 @@ async function guestWrite(run) {
     const execute = async () => {
         if (window.SSASync?.serverMode && typeof window.SSASync.refresh === 'function') {
             await window.SSASync.refresh(false);
+            if (!docDuLieu('CurrentUser', null)) {
+                if (typeof checkLoginStatus === 'function') checkLoginStatus();
+                moModal('login-modal');
+                throw new Error('Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại để tiếp tục.');
+            }
         }
         const out = await run();
         if (window.SSASync?.serverMode && typeof window.SSASync.flush === 'function') {
@@ -393,8 +398,8 @@ function moFormDatBanSpa() {
     dialog.querySelector('#svc-cancel').onclick = () => dialog.close();
     dialog.querySelector('form').onsubmit = async ev => {
         ev.preventDefault();
-        const btn = ev.submitter;
-        btn.disabled = true;
+        const btn = ev.submitter || ev.target?.querySelector('button[type=submit]');
+        if (btn) btn.disabled = true;
         try {
             const f = Object.fromEntries(new FormData(ev.target));
             const summary = `[${f.area}] Thời gian: ${f.time.replace('T', ' ')} · ${f.guests} khách · ${f.note.trim()}`;
@@ -408,7 +413,7 @@ function moFormDatBanSpa() {
             box.hidden = false;
             box.textContent = err.message;
         } finally {
-            btn.disabled = false;
+            if (btn) btn.disabled = false;
         }
     };
     dialog.showModal();
@@ -456,9 +461,9 @@ chuanBiDatPhong = function (type) {
     if (!docDuLieu('CurrentUser', null)) return;
     const start = document.getElementById('bk-checkin');
     const end = document.getElementById('bk-checkout');
-    const date = guestPms.load().extra.businessDate;
+    const date = guestPms.load().extra.businessDate || guestPms.today();
+    start.min = date;
     if (start.value < date) {
-        start.min = date;
         start.value = date;
         end.min = HotelPMS.nextDay(date);
         end.value = end.min;
@@ -481,6 +486,10 @@ capNhatTomTatDatPhong = function () {
     renderBookingPromoChips(type);
 
     try {
+        const businessDate = guestPms.load().extra.businessDate || guestPms.today();
+        if (start && start < businessDate) {
+            throw new Error('Ngày nhận phòng không được trước ngày kinh doanh hiện tại.');
+        }
         kiemTraQuyenDungVoucherTheoTaiKhoan(promoCode, docDuLieu('CurrentUser', null));
         const count = demPhongTrongKhoangNgay(type, start, end);
         const q = guestPms.quote({ type, start, end, count: qty, promo: promoCode });
@@ -529,8 +538,8 @@ xuLyDatPhong = async function (e) {
         moModal('login-modal');
         return;
     }
-    const button = e.submitter;
-    button.disabled = true;
+    const button = e.submitter || e.target?.querySelector('button[type=submit]');
+    if (button) button.disabled = true;
     try {
         const usedPromoCode = document.getElementById('bk-promo').value.trim().toUpperCase();
         kiemTraQuyenDungVoucherTheoTaiKhoan(usedPromoCode, user);
@@ -565,7 +574,7 @@ xuLyDatPhong = async function (e) {
     } catch (error) {
         hienThongBao(error.message, true);
     } finally {
-        button.disabled = false;
+        if (button) button.disabled = false;
     }
 };
 
@@ -743,7 +752,8 @@ document.addEventListener('click', e => {
     dialog.querySelector('#guest-close').onclick = () => dialog.close();
     dialog.querySelector('form').onsubmit = async event => {
         event.preventDefault();
-        event.submitter.disabled = true;
+        const submitBtn = event.submitter || event.target?.querySelector('button[type=submit]');
+        if (submitBtn) submitBtn.disabled = true;
         try {
             const data = Object.fromEntries(new FormData(event.target));
             await guestWrite(() => guestPms.request(docDuLieu('CurrentUser', null), button.dataset.guestRequest, data.kind, data.note));
@@ -755,7 +765,7 @@ document.addEventListener('click', e => {
             box.hidden = false;
             box.textContent = err.message;
         } finally {
-            event.submitter.disabled = false;
+            if (submitBtn) submitBtn.disabled = false;
         }
     };
     dialog.showModal();

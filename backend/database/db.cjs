@@ -23,10 +23,8 @@ const ALLOWED_KEYS = new Set([
     'SSA_UserVouchers_v1'
 ]);
 
-const todayStr = () => {
-    const d = new Date();
-    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-};
+// Luôn lấy ngày theo múi giờ Việt Nam (UTC+7) để không bị lệch 1 ngày khi deploy trên server UTC
+const todayStr = () => new Date(Date.now() + 7 * 60 * 60 * 1000).toISOString().slice(0, 10);
 
 const SEED_DATA = () => ({
     KhachHang: [
@@ -351,6 +349,24 @@ function ensureHashedPasswords() {
     }
 }
 
+function ensureCurrentBusinessDate() {
+    const extra = parseKey('SSA_Workflows_v1', null);
+    if (!extra || typeof extra !== 'object') return;
+    const today = todayStr();
+    if (extra.businessDate && extra.businessDate >= today) return;
+    const bookings = parseKey('PhieuDatPhong', []);
+    const hasActiveStay = Array.isArray(bookings) && bookings.some(b => b.TrangThai === 'Đã nhận phòng');
+    const hasOpenPastPos = Array.isArray(extra.orders) && extra.orders.some(o =>
+        o.status === 'Chờ thanh toán' && String(o.date || '') < today
+    );
+    if (hasActiveStay || hasOpenPastPos) return;
+    extra.businessDate = today;
+    const now = new Date().toISOString();
+    db.prepare('INSERT OR REPLACE INTO HeThongLuuTru (Khoa, GiaTriJson, CapNhatLuc) VALUES (?, ?, ?)')
+        .run('SSA_Workflows_v1', JSON.stringify(extra), now);
+    stateVersion += 1;
+}
+
 function openDB() {
     if (db) return db;
     fs.mkdirSync(path.dirname(DB_FILE), { recursive: true });
@@ -363,6 +379,7 @@ function openDB() {
     } else {
         ensureSeedCustomers();
         ensureCleanRoomStates();
+        ensureCurrentBusinessDate();
         ensureHashedPasswords();
         syncRelationalTables();
     }
@@ -581,6 +598,7 @@ function getScopedStorage(scope, session) {
 
     return {
         version: stateVersion,
+        guestAuthenticated: Boolean(myCustomer),
         items: {
             KhachHang: JSON.stringify(safeCustomers),
             LoaiPhong: JSON.stringify(types),

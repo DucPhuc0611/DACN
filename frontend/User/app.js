@@ -558,7 +558,7 @@ function apDungLichNhanh(preset) {
 function khoiTaoTimPhong() {
     const today = formatNgayISO(new Date());
     const businessDate = typeof guestPms !== 'undefined' ? guestPms.load().extra.businessDate : today;
-    const start = businessDate > today ? businessDate : today;
+    const start = businessDate || today;
     const checkIn = document.getElementById('search-checkin');
     const checkOut = document.getElementById('search-checkout');
     checkIn.min = start;
@@ -1032,7 +1032,8 @@ function chuanBiDatPhong(maLoaiPhong) {
     const checkOutInput = document.getElementById('bk-checkout');
     const guestsInput = document.getElementById('bk-guests');
 
-    checkInInput.min = formatNgayISO(today);
+    const minDate = (typeof guestPms !== 'undefined' && guestPms.load().extra.businessDate) || formatNgayISO(today);
+    checkInInput.min = minDate;
     checkOutInput.min = ngayKeTiep(checkInDate);
     checkInInput.value = checkInDate;
     checkOutInput.value = checkOutDate;
