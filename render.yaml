@@ -4,7 +4,13 @@ services:
     runtime: docker
     plan: free
     envVars:
+      - key: NODE_ENV
+        value: production
       - key: PORT
         value: 4173
       - key: HOST
         value: 0.0.0.0
+      - key: FORCE_HTTPS
+        value: "1"
+      - key: DISABLE_DEMO_RESET
+        value: "0"

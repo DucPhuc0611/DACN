@@ -5,6 +5,7 @@ const path = require('node:path');
 const db = require('./database/db.cjs');
 const sec = require('./security.cjs');
 const ai = require('./ai.cjs');
+const minifier = require('./asset-minifier.cjs');
 
 const feRoot = path.resolve(__dirname, '../frontend');
 const userHtmlFile = path.join(feRoot, 'User', 'index.html');
@@ -40,6 +41,31 @@ const VIRTUAL_ASSETS = new Map([
     ['/assets/pms-rooms.js', path.join(feRoot, 'Admin', 'rooms.js')]
 ]);
 
+// Tài nguyên nghiệp vụ nội bộ PMS: chỉ phục vụ sau khi nhân viên đã xác thực phiên hợp lệ
+const STAFF_ONLY_ASSETS = new Set([
+    '/assets/pms-flow.js',
+    '/assets/pms-rooms.js'
+]);
+
+const minifiedAssetCache = new Map();
+
+function ensureCsrfCookie(req) {
+    const cookies = sec.parseCookies(req);
+    const existing = cookies[sec.CSRF_COOKIE] || '';
+    if (existing && existing.length >= 24) {
+        return { token: existing, setCookie: null };
+    }
+    const fresh = sec.generateCsrfToken();
+    return { token: fresh, setCookie: sec.buildCsrfCookie(fresh, req) };
+}
+
+function safeErrorMessage(err, fallback = 'Không thể xử lý yêu cầu tại máy chủ.') {
+    if (err && typeof err.statusCode === 'number' && err.statusCode >= 400 && err.statusCode < 500 && err.message) {
+        return err.message;
+    }
+    return fallback;
+}
+
 function sendJson(req, res, status, payload, extraHeaders = {}) {
     sec.applySecurityHeaders(req, res, { isHtml: false });
     res.writeHead(status, {
@@ -66,11 +92,12 @@ function rewriteGuestHtml(html) {
         .replace(/src="workflows\.js(?:\?[^"]*)?"/g, 'src="/assets/guest-flow.js"')
         .replace(/src="reviews\.js(?:\?[^"]*)?"/g, 'src="/assets/guest-reviews.js"')
         .replace(/href="assets\//g, 'href="/assets/')
-        .replace(/url\('assets\//g, "url('/assets/");
+        .replace(/url\('assets\//g, "url('/assets/")
+        .replace(/<script>if \(location\.pathname\.endsWith\('\/User\/index\.html'\)\)[^<]*<\/script>/g, '');
 }
 
-function rewriteAdminHtml(html) {
-    return html
+function rewriteAdminHtml(html, { isAuthed = false } = {}) {
+    let out = html
         .replace(/href="workflows\.css(?:\?[^"]*)?"/g, 'href="/assets/pms-ui.css"')
         .replace(/href="rooms\.css(?:\?[^"]*)?"/g, 'href="/assets/pms-rooms.css"')
         .replace(/href="luxury\.css(?:\?[^"]*)?"/g, 'href="/assets/pms-theme.css"')
@@ -79,6 +106,14 @@ function rewriteAdminHtml(html) {
         .replace(/src="admin\.js(?:\?[^"]*)?"/g, 'src="/assets/pms-core.js"')
         .replace(/src="workflows\.js(?:\?[^"]*)?"/g, 'src="/assets/pms-flow.js"')
         .replace(/src="rooms\.js(?:\?[^"]*)?"/g, 'src="/assets/pms-rooms.js"');
+
+    // Chưa đăng nhập nhân viên: không nhúng thẻ tải mã nghiệp vụ PMS nội bộ
+    if (!isAuthed) {
+        out = out
+            .replace(/<script\s+src="\/assets\/pms-flow\.js"><\/script>/g, '')
+            .replace(/<script\s+src="\/assets\/pms-rooms\.js"><\/script>/g, '');
+    }
+    return out;
 }
 
 function serveHtmlPage(req, res, filePath, transform, options = {}) {
@@ -88,16 +123,19 @@ function serveHtmlPage(req, res, filePath, transform, options = {}) {
             res.writeHead(500).end('Service unavailable');
             return;
         }
-        sec.applySecurityHeaders(req, res, { isHtml: true, allowCamera: Boolean(options.allowCamera) });
-        res.writeHead(200, {
+        const csrf = ensureCsrfCookie(req);
+        const headers = {
             'Content-Type': 'text/html; charset=utf-8',
             'Cache-Control': 'no-store'
-        });
-        res.end(transform(html));
+        };
+        if (csrf.setCookie) headers['Set-Cookie'] = csrf.setCookie;
+        sec.applySecurityHeaders(req, res, { isHtml: true, allowCamera: Boolean(options.allowCamera) });
+        res.writeHead(200, headers);
+        res.end(minifier.minifyHtml(transform(html)));
     });
 }
 
-function serveStaticFile(req, res, filePath, cacheControl = 'no-store') {
+function serveStaticFile(req, res, filePath, cacheControl = 'no-store', { minify = false } = {}) {
     const ext = path.extname(filePath).toLowerCase();
     const mime = MIME_TYPES[ext];
     if (!mime) {
@@ -105,6 +143,43 @@ function serveStaticFile(req, res, filePath, cacheControl = 'no-store') {
         res.writeHead(404).end();
         return;
     }
+
+    if (minify && (ext === '.js' || ext === '.css')) {
+        fs.stat(filePath, (statErr, stat) => {
+            if (statErr) {
+                sec.applySecurityHeaders(req, res, { isHtml: false });
+                res.writeHead(404).end('Not found');
+                return;
+            }
+            const cacheKey = `${filePath}|${stat.mtimeMs}|${stat.size}`;
+            const cached = minifiedAssetCache.get(cacheKey);
+            if (cached) {
+                sec.applySecurityHeaders(req, res, { isHtml: false });
+                res.writeHead(200, { 'Content-Type': mime, 'Cache-Control': cacheControl });
+                res.end(cached);
+                return;
+            }
+            fs.readFile(filePath, 'utf8', (readErr, rawText) => {
+                if (readErr) {
+                    sec.applySecurityHeaders(req, res, { isHtml: false });
+                    res.writeHead(404).end('Not found');
+                    return;
+                }
+                const compact = ext === '.js' ? minifier.minifyJs(rawText) : minifier.minifyCss(rawText);
+                const buf = Buffer.from(compact, 'utf8');
+                // Xóa cache cũ của cùng filePath trước khi lưu bản mới
+                for (const k of minifiedAssetCache.keys()) {
+                    if (k.startsWith(filePath + '|')) minifiedAssetCache.delete(k);
+                }
+                minifiedAssetCache.set(cacheKey, buf);
+                sec.applySecurityHeaders(req, res, { isHtml: false });
+                res.writeHead(200, { 'Content-Type': mime, 'Cache-Control': cacheControl });
+                res.end(buf);
+            });
+        });
+        return;
+    }
+
     fs.readFile(filePath, (error, data) => {
         if (error) {
             sec.applySecurityHeaders(req, res, { isHtml: false });
@@ -139,9 +214,11 @@ function readJsonBody(req, maxBytes = 2 * 1024 * 1024) {
             if (aborted) return;
             try {
                 const raw = Buffer.concat(chunks).toString('utf8');
-                resolve(raw ? JSON.parse(raw) : {});
+                resolve(raw ? sec.sanitizeJsonValue(JSON.parse(raw)) : {});
             } catch {
-                reject(new Error('Dữ liệu JSON không hợp lệ.'));
+                const err = new Error('Dữ liệu JSON không hợp lệ.');
+                err.statusCode = 400;
+                reject(err);
             }
         });
         req.on('error', err => {
@@ -169,7 +246,8 @@ function buildAiState() {
         bookings: parse('PhieuDatPhong', []),
         incidents: parse('SuCoKyThuat', []),
         extra: parse('SSA_Workflows_v1', {}),
-        reviews: parse('SSA_Reviews_v1', [])
+        reviews: parse('SSA_Reviews_v1', []),
+        securityLogs: db.getSecurityAuditLogs(100)
     };
 }
 
@@ -204,23 +282,75 @@ const server = http.createServer(async (req, res) => {
         return;
     }
 
-    // Chặn CSRF cùng nguồn cho mọi yêu cầu ghi lên /api/*
+    const clientIp = sec.getClientIp(req);
+
+    // Ép chuyển hướng HTTP -> HTTPS khi bật FORCE_HTTPS=1 sau reverse proxy (bỏ qua localhost)
+    const forceHttps = process.env.FORCE_HTTPS === '1' || process.env.FORCE_HTTPS === 'true';
+    const forwardedProto = String(req.headers['x-forwarded-proto'] || '').split(',')[0].trim().toLowerCase();
+    const reqHostHeader = sec.getRequestHost(req);
+    const isLocalHost = /^(localhost|127\.0\.0\.1|\[::1\])(?::\d+)?$/i.test(reqHostHeader);
+    if (forceHttps && forwardedProto === 'http' && reqHostHeader && !isLocalHost) {
+        sendRedirect(req, res, 301, `https://${reqHostHeader}${req.url}`);
+        return;
+    }
+
+    // Chặn CSRF cùng nguồn + Double-Submit X-CSRF-Token + Content-Type JSON cho mọi yêu cầu ghi lên /api/*
     if (pathname.startsWith('/api/') && !['GET', 'HEAD', 'OPTIONS'].includes(req.method)) {
-        if (!sec.isSameOriginRequest(req)) {
-            sendJson(req, res, 403, { error: 'Yêu cầu bị từ chối do sai nguồn gốc (CSRF protection).' });
+        const cookies = sec.parseCookies(req);
+        const hasCsrfCookie = Boolean(cookies[sec.CSRF_COOKIE]);
+        const hasAuthCookie = Boolean(cookies[sec.GUEST_COOKIE] || cookies[sec.STAFF_COOKIE]);
+        const sameOriginOk = sec.isSameOriginRequest(req);
+        const csrfTokenRequired = hasCsrfCookie || hasAuthCookie;
+        const csrfTokenOk = !csrfTokenRequired || sec.verifyCsrfToken(req);
+
+        if (!sameOriginOk || !csrfTokenOk) {
+            const sessions = getSessions(req);
+            const active = sessions.staff || sessions.guest;
+            db.recordSecurityEvent({
+                event: 'CSRF_BLOCKED',
+                severity: 'high',
+                ip: clientIp,
+                scope: active?.scope || '',
+                userId: active?.userId || '',
+                role: active?.role || '',
+                path: pathname,
+                status: 403,
+                detail: !sameOriginOk
+                    ? 'Sai nguồn gốc yêu cầu (Origin/Referer/Sec-Fetch-Site).'
+                    : 'Thiếu hoặc không khớp mã chống giả mạo X-CSRF-Token.'
+            });
+            sendJson(req, res, 403, { error: 'Yêu cầu bị từ chối bởi cơ chế bảo vệ chống giả mạo CSRF.' });
+            return;
+        }
+
+        const hasBody = Number(req.headers['content-length'] || 0) > 0 || Boolean(req.headers['transfer-encoding']);
+        const contentType = String(req.headers['content-type'] || '').toLowerCase();
+        if (hasBody && !contentType.includes('application/json')) {
+            db.recordSecurityEvent({
+                event: 'CSRF_BLOCKED',
+                severity: 'medium',
+                ip: clientIp,
+                path: pathname,
+                status: 415,
+                detail: `Từ chối Content-Type không phải JSON: ${contentType || 'trống'}`
+            });
+            sendJson(req, res, 415, { error: 'API chỉ chấp nhận dữ liệu định dạng application/json.' });
             return;
         }
     }
 
     // =========================================================
-    // AUTHENTICATION API (HttpOnly Session Cookie + scrypt)
+    // AUTHENTICATION API (HttpOnly Session + Double-Submit CSRF + scrypt)
     // =========================================================
     if (pathname === '/api/auth/me' && req.method === 'GET') {
         const sessions = getSessions(req);
+        const csrf = ensureCsrfCookie(req);
+        const extraHeaders = csrf.setCookie ? { 'Set-Cookie': csrf.setCookie } : {};
         sendJson(req, res, 200, {
             customer: sessions.guest ? sessions.guest.user : null,
-            staff: sessions.staff ? sessions.staff.user : null
-        });
+            staff: sessions.staff ? sessions.staff.user : null,
+            csrfToken: csrf.token
+        }, extraHeaders);
         return;
     }
 
@@ -228,12 +358,22 @@ const server = http.createServer(async (req, res) => {
         try {
             const body = await readJsonBody(req, 64 * 1024);
             const username = String(body.username || '').trim().toLowerCase();
-            const rateKey = `${sec.getClientIp(req)}|guest|${username}`;
+            const rateKey = `${clientIp}|guest|${username}`;
             const acctKey = `acct|guest|${username}`;
             const ipLimit = sec.checkRateLimit(rateKey, 10);
             const acctLimit = sec.checkRateLimit(acctKey, 15);
             if (!ipLimit.allowed || !acctLimit.allowed) {
                 const waitSec = Math.max(ipLimit.retryAfterSec, acctLimit.retryAfterSec);
+                db.recordSecurityEvent({
+                    event: 'RATE_LIMITED_429',
+                    severity: 'medium',
+                    ip: clientIp,
+                    scope: 'guest',
+                    userId: username,
+                    path: pathname,
+                    status: 429,
+                    detail: `Khóa tạm thời đăng nhập khách @${username} (${waitSec}s).`
+                });
                 sendJson(req, res, 429, { error: `Quá nhiều lần đăng nhập sai. Vui lòng thử lại sau ${waitSec} giây.` });
                 return;
             }
@@ -241,40 +381,185 @@ const server = http.createServer(async (req, res) => {
             if (!user) {
                 sec.recordLoginFailure(rateKey);
                 sec.recordLoginFailure(acctKey);
+                db.recordSecurityEvent({
+                    event: 'LOGIN_FAILED',
+                    severity: 'low',
+                    ip: clientIp,
+                    scope: 'guest',
+                    userId: username,
+                    path: pathname,
+                    status: 401,
+                    detail: `Sai thông tin đăng nhập khách hàng @${username || '?'}.`
+                });
                 sendJson(req, res, 401, { error: 'Tên đăng nhập hoặc mật khẩu không đúng.' });
                 return;
             }
             sec.clearLoginFailures(rateKey);
             sec.clearLoginFailures(acctKey);
-            const token = db.createSession('guest', user);
-            sendJson(req, res, 200, { user }, { 'Set-Cookie': sec.buildSessionCookie(sec.GUEST_COOKIE, token, req) });
+            // Xoay vòng phiên cũ để chống Session Fixation
+            const prevSessions = getSessions(req);
+            if (prevSessions.guestToken) db.deleteSession(prevSessions.guestToken);
+            const token = db.createSession('guest', user, clientIp);
+            const csrfToken = sec.generateCsrfToken();
+            db.recordSecurityEvent({
+                event: 'LOGIN_SUCCESS',
+                severity: 'info',
+                ip: clientIp,
+                scope: 'guest',
+                userId: user.MaKH,
+                role: 'guest',
+                path: pathname,
+                status: 200,
+                detail: `Khách hàng ${user.HoTen} (@${user.username}) đăng nhập thành công.`
+            });
+            sendJson(req, res, 200, { user, csrfToken }, {
+                'Set-Cookie': [
+                    sec.buildSessionCookie(sec.GUEST_COOKIE, token, req),
+                    sec.buildCsrfCookie(csrfToken, req)
+                ]
+            });
         } catch (err) {
-            sendJson(req, res, err.statusCode || 400, { error: err.message });
+            sendJson(req, res, err.statusCode || 400, { error: safeErrorMessage(err) });
         }
         return;
     }
 
     if (pathname === '/api/auth/customer/register' && req.method === 'POST') {
         try {
-            const regLimit = sec.consumeRateLimit('register', sec.getClientIp(req), 10, 60 * 60 * 1000);
+            const regLimit = sec.consumeRateLimit('register', clientIp, 10, 60 * 60 * 1000);
             if (!regLimit.allowed) {
+                db.recordSecurityEvent({
+                    event: 'RATE_LIMITED_429',
+                    severity: 'medium',
+                    ip: clientIp,
+                    scope: 'guest',
+                    path: pathname,
+                    status: 429,
+                    detail: 'Vượt giới hạn đăng ký tài khoản theo giờ.'
+                });
                 sendJson(req, res, 429, { error: `Bạn đã đăng ký quá nhiều lần. Vui lòng thử lại sau ${regLimit.retryAfterSec} giây.` });
                 return;
             }
             const body = await readJsonBody(req, 64 * 1024);
             const user = db.registerCustomer(body);
-            const token = db.createSession('guest', user);
-            sendJson(req, res, 201, { user }, { 'Set-Cookie': sec.buildSessionCookie(sec.GUEST_COOKIE, token, req) });
+            const token = db.createSession('guest', user, clientIp);
+            const csrfToken = sec.generateCsrfToken();
+            db.recordSecurityEvent({
+                event: 'REGISTER_SUCCESS',
+                severity: 'info',
+                ip: clientIp,
+                scope: 'guest',
+                userId: user.MaKH,
+                role: 'guest',
+                path: pathname,
+                status: 201,
+                detail: `Đăng ký mới tài khoản khách ${user.HoTen} (@${user.username}).`
+            });
+            sendJson(req, res, 201, { user, csrfToken }, {
+                'Set-Cookie': [
+                    sec.buildSessionCookie(sec.GUEST_COOKIE, token, req),
+                    sec.buildCsrfCookie(csrfToken, req)
+                ]
+            });
         } catch (err) {
-            sendJson(req, res, err.statusCode || 400, { error: err.message });
+            sendJson(req, res, err.statusCode || 400, { error: safeErrorMessage(err) });
         }
         return;
     }
 
     if (pathname === '/api/auth/customer/logout' && req.method === 'POST') {
         const sessions = getSessions(req);
-        if (sessions.guestToken) db.deleteSession(sessions.guestToken);
+        if (sessions.guestToken) {
+            db.deleteSession(sessions.guestToken);
+            if (sessions.guest) {
+                db.recordSecurityEvent({
+                    event: 'LOGOUT',
+                    severity: 'info',
+                    ip: clientIp,
+                    scope: 'guest',
+                    userId: sessions.guest.userId,
+                    role: 'guest',
+                    path: pathname,
+                    status: 200,
+                    detail: 'Khách hàng đăng xuất phiên hiện tại.'
+                });
+            }
+        }
         sendJson(req, res, 200, { ok: true }, { 'Set-Cookie': sec.buildClearCookie(sec.GUEST_COOKIE, req) });
+        return;
+    }
+
+    if (pathname === '/api/auth/customer/logout-all' && req.method === 'POST') {
+        const sessions = getSessions(req);
+        if (!sessions.guest) {
+            sendJson(req, res, 401, { error: 'Vui lòng đăng nhập để thực hiện thao tác này.' });
+            return;
+        }
+        const revoked = db.deleteUserSessions('guest', sessions.guest.userId);
+        db.recordSecurityEvent({
+            event: 'LOGOUT_ALL_SESSIONS',
+            severity: 'info',
+            ip: clientIp,
+            scope: 'guest',
+            userId: sessions.guest.userId,
+            role: 'guest',
+            path: pathname,
+            status: 200,
+            detail: `Thu hồi toàn bộ ${revoked} phiên đăng nhập của khách hàng.`
+        });
+        sendJson(req, res, 200, { ok: true, revoked }, { 'Set-Cookie': sec.buildClearCookie(sec.GUEST_COOKIE, req) });
+        return;
+    }
+
+    if (pathname === '/api/auth/customer/change-password' && req.method === 'POST') {
+        const sessions = getSessions(req);
+        if (!sessions.guest) {
+            sendJson(req, res, 401, { error: 'Vui lòng đăng nhập để đổi mật khẩu.' });
+            return;
+        }
+        const pwLimit = sec.consumeRateLimit('pw-change-guest', `${clientIp}|${sessions.guest.userId}`, 5, 15 * 60 * 1000);
+        if (!pwLimit.allowed) {
+            db.recordSecurityEvent({
+                event: 'RATE_LIMITED_429',
+                severity: 'medium',
+                ip: clientIp,
+                scope: 'guest',
+                userId: sessions.guest.userId,
+                role: 'guest',
+                path: pathname,
+                status: 429,
+                detail: 'Vượt giới hạn thử đổi mật khẩu khách hàng.'
+            });
+            sendJson(req, res, 429, { error: `Thử đổi mật khẩu quá nhiều lần. Vui lòng đợi ${pwLimit.retryAfterSec} giây.` });
+            return;
+        }
+        try {
+            const body = await readJsonBody(req, 16 * 1024);
+            const updatedUser = db.changeCustomerPassword(sessions.guest.userId, body.currentPassword, body.newPassword);
+            // Thu hồi toàn bộ phiên cũ trên mọi thiết bị và cấp phiên mới (session rotation)
+            db.deleteUserSessions('guest', updatedUser.MaKH);
+            const newToken = db.createSession('guest', updatedUser, clientIp);
+            const csrfToken = sec.generateCsrfToken();
+            db.recordSecurityEvent({
+                event: 'PASSWORD_CHANGED',
+                severity: 'info',
+                ip: clientIp,
+                scope: 'guest',
+                userId: updatedUser.MaKH,
+                role: 'guest',
+                path: pathname,
+                status: 200,
+                detail: 'Khách hàng đổi mật khẩu thành công và xoay vòng toàn bộ phiên đăng nhập.'
+            });
+            sendJson(req, res, 200, { ok: true, user: updatedUser, csrfToken }, {
+                'Set-Cookie': [
+                    sec.buildSessionCookie(sec.GUEST_COOKIE, newToken, req),
+                    sec.buildCsrfCookie(csrfToken, req)
+                ]
+            });
+        } catch (err) {
+            sendJson(req, res, err.statusCode || 400, { error: safeErrorMessage(err) });
+        }
         return;
     }
 
@@ -282,28 +567,74 @@ const server = http.createServer(async (req, res) => {
         try {
             const body = await readJsonBody(req, 64 * 1024);
             const username = String(body.username || '').trim().toLowerCase();
-            const rateKey = `${sec.getClientIp(req)}|staff|${username}`;
+            const rateKey = `${clientIp}|staff|${username}`;
             const acctKey = `acct|staff|${username}`;
             const ipLimit = sec.checkRateLimit(rateKey, 10);
             const acctLimit = sec.checkRateLimit(acctKey, 15);
             if (!ipLimit.allowed || !acctLimit.allowed) {
                 const waitSec = Math.max(ipLimit.retryAfterSec, acctLimit.retryAfterSec);
+                db.recordSecurityEvent({
+                    event: 'RATE_LIMITED_429',
+                    severity: 'high',
+                    ip: clientIp,
+                    scope: 'admin',
+                    userId: username,
+                    path: pathname,
+                    status: 429,
+                    detail: `Khóa tạm thời đăng nhập PMS tài khoản "${username}" (${waitSec}s).`
+                });
                 sendJson(req, res, 429, { error: `Quá nhiều lần đăng nhập sai. Vui lòng thử lại sau ${waitSec} giây.` });
                 return;
             }
-            const staff = db.authenticateStaff(username, body.password);
-            if (!staff) {
+            const authRes = db.authenticateStaffWith2fa(username, body.password, body.totpCode);
+            if (!authRes.ok) {
+                if (authRes.requireTotp && !String(body.totpCode || '').trim()) {
+                    sendJson(req, res, 401, { requireTotp: true, error: authRes.error });
+                    return;
+                }
                 sec.recordLoginFailure(rateKey);
                 sec.recordLoginFailure(acctKey);
-                sendJson(req, res, 401, { error: 'Sai tên đăng nhập hoặc mật khẩu nhân viên.' });
+                db.recordSecurityEvent({
+                    event: authRes.requireTotp ? 'TOTP_FAILED' : 'LOGIN_FAILED',
+                    severity: 'medium',
+                    ip: clientIp,
+                    scope: 'admin',
+                    userId: authRes.staffId || username,
+                    path: pathname,
+                    status: 401,
+                    detail: authRes.requireTotp
+                        ? `Nhập sai mã OTP 2FA cho tài khoản "${username || '?'}".`
+                        : `Đăng nhập thất bại vào cổng PMS với tài khoản "${username || '?'}".`
+                });
+                sendJson(req, res, 401, { requireTotp: Boolean(authRes.requireTotp), error: authRes.error });
                 return;
             }
+            const staff = authRes.staff;
             sec.clearLoginFailures(rateKey);
             sec.clearLoginFailures(acctKey);
-            const token = db.createSession('admin', staff);
-            sendJson(req, res, 200, { staff }, { 'Set-Cookie': sec.buildSessionCookie(sec.STAFF_COOKIE, token, req) });
+            const prevSessions = getSessions(req);
+            if (prevSessions.staffToken) db.deleteSession(prevSessions.staffToken);
+            const token = db.createSession('admin', staff, clientIp);
+            const csrfToken = sec.generateCsrfToken();
+            db.recordSecurityEvent({
+                event: 'LOGIN_SUCCESS',
+                severity: 'info',
+                ip: clientIp,
+                scope: 'admin',
+                userId: staff.MaNV,
+                role: staff.ChucDanh,
+                path: pathname,
+                status: 200,
+                detail: `Nhân viên ${staff.HoTen} (${staff.ChucDanh}) đăng nhập PMS${staff.totpEnabled ? ' (đã xác thực 2FA)' : ''}.`
+            });
+            sendJson(req, res, 200, { staff, csrfToken }, {
+                'Set-Cookie': [
+                    sec.buildSessionCookie(sec.STAFF_COOKIE, token, req),
+                    sec.buildCsrfCookie(csrfToken, req)
+                ]
+            });
         } catch (err) {
-            sendJson(req, res, err.statusCode || 400, { error: err.message });
+            sendJson(req, res, err.statusCode || 400, { error: safeErrorMessage(err) });
         }
         return;
     }
@@ -312,15 +643,426 @@ const server = http.createServer(async (req, res) => {
         const sessions = getSessions(req);
         let requestedUserId = '';
         try {
-            const body = await readJsonBody(req);
+            const body = await readJsonBody(req, 16 * 1024);
             requestedUserId = String(body?.userId || '').trim();
         } catch {}
         if (sessions.staff && requestedUserId && sessions.staff.userId && sessions.staff.userId !== requestedUserId) {
             sendJson(req, res, 200, { ok: true, preservedOtherSession: true });
             return;
         }
-        if (sessions.staffToken) db.deleteSession(sessions.staffToken);
+        if (sessions.staffToken) {
+            db.deleteSession(sessions.staffToken);
+            if (sessions.staff) {
+                db.recordSecurityEvent({
+                    event: 'LOGOUT',
+                    severity: 'info',
+                    ip: clientIp,
+                    scope: 'admin',
+                    userId: sessions.staff.userId,
+                    role: sessions.staff.role,
+                    path: pathname,
+                    status: 200,
+                    detail: 'Nhân viên đăng xuất khỏi cổng PMS.'
+                });
+            }
+        }
         sendJson(req, res, 200, { ok: true, preservedOtherSession: false }, { 'Set-Cookie': sec.buildClearCookie(sec.STAFF_COOKIE, req) });
+        return;
+    }
+
+    if (pathname === '/api/auth/staff/logout-all' && req.method === 'POST') {
+        const sessions = getSessions(req);
+        if (!sessions.staff) {
+            sendJson(req, res, 401, { error: 'Vui lòng đăng nhập nhân viên.' });
+            return;
+        }
+        const revoked = db.deleteUserSessions('admin', sessions.staff.userId);
+        db.recordSecurityEvent({
+            event: 'LOGOUT_ALL_SESSIONS',
+            severity: 'info',
+            ip: clientIp,
+            scope: 'admin',
+            userId: sessions.staff.userId,
+            role: sessions.staff.role,
+            path: pathname,
+            status: 200,
+            detail: `Nhân viên thu hồi toàn bộ ${revoked} phiên đăng nhập PMS.`
+        });
+        sendJson(req, res, 200, { ok: true, revoked }, { 'Set-Cookie': sec.buildClearCookie(sec.STAFF_COOKIE, req) });
+        return;
+    }
+
+    if (pathname === '/api/auth/staff/change-password' && req.method === 'POST') {
+        const sessions = getSessions(req);
+        if (!sessions.staff) {
+            sendJson(req, res, 401, { error: 'Vui lòng đăng nhập nhân viên để đổi mật khẩu.' });
+            return;
+        }
+        const pwLimit = sec.consumeRateLimit('pw-change-staff', `${clientIp}|${sessions.staff.userId}`, 5, 15 * 60 * 1000);
+        if (!pwLimit.allowed) {
+            db.recordSecurityEvent({
+                event: 'RATE_LIMITED_429',
+                severity: 'high',
+                ip: clientIp,
+                scope: 'admin',
+                userId: sessions.staff.userId,
+                role: sessions.staff.role,
+                path: pathname,
+                status: 429,
+                detail: 'Vượt giới hạn thử đổi mật khẩu nhân viên.'
+            });
+            sendJson(req, res, 429, { error: `Thử đổi mật khẩu quá nhiều lần. Vui lòng đợi ${pwLimit.retryAfterSec} giây.` });
+            return;
+        }
+        try {
+            const body = await readJsonBody(req, 16 * 1024);
+            const updatedStaff = db.changeStaffPassword(sessions.staff.userId, body.currentPassword, body.newPassword);
+            db.deleteUserSessions('admin', updatedStaff.MaNV);
+            const newToken = db.createSession('admin', updatedStaff, clientIp);
+            const csrfToken = sec.generateCsrfToken();
+            db.recordSecurityEvent({
+                event: 'PASSWORD_CHANGED',
+                severity: 'info',
+                ip: clientIp,
+                scope: 'admin',
+                userId: updatedStaff.MaNV,
+                role: updatedStaff.ChucDanh,
+                path: pathname,
+                status: 200,
+                detail: `Nhân viên ${updatedStaff.HoTen} đổi mật khẩu và xoay vòng toàn bộ phiên.`
+            });
+            sendJson(req, res, 200, { ok: true, staff: updatedStaff, csrfToken }, {
+                'Set-Cookie': [
+                    sec.buildSessionCookie(sec.STAFF_COOKIE, newToken, req),
+                    sec.buildCsrfCookie(csrfToken, req)
+                ]
+            });
+        } catch (err) {
+            sendJson(req, res, err.statusCode || 400, { error: safeErrorMessage(err) });
+        }
+        return;
+    }
+
+    // =========================================================
+    // 2FA TOTP (RFC 6238) & SINGLE-USE PASSWORD RESET API
+    // =========================================================
+    if (pathname === '/api/auth/staff/2fa/status' && req.method === 'GET') {
+        const sessions = getSessions(req);
+        if (!sessions.staff) {
+            sendJson(req, res, 401, { error: 'Cần đăng nhập quản trị.' });
+            return;
+        }
+        sendJson(req, res, 200, db.getStaffTotpStatus(sessions.staff.userId));
+        return;
+    }
+
+    if (pathname === '/api/auth/staff/2fa/setup' && req.method === 'POST') {
+        const sessions = getSessions(req);
+        if (!sessions.staff) {
+            sendJson(req, res, 401, { error: 'Cần đăng nhập quản trị.' });
+            return;
+        }
+        if (sessions.staff.role !== 'admin') {
+            db.recordSecurityEvent({
+                event: 'RBAC_DENIED_403',
+                severity: 'medium',
+                ip: clientIp,
+                scope: 'admin',
+                userId: sessions.staff.userId,
+                role: sessions.staff.role,
+                path: pathname,
+                status: 403,
+                detail: 'Cố khởi tạo 2FA khi không phải admin.'
+            });
+            sendJson(req, res, 403, { error: 'Chỉ tài khoản quản trị (admin) được cấu hình 2FA.' });
+            return;
+        }
+        const lim = sec.consumeRateLimit('totp-setup', `${clientIp}|${sessions.staff.userId}`, 5, 15 * 60 * 1000);
+        if (!lim.allowed) {
+            sendJson(req, res, 429, { error: `Thao tác quá nhiều lần. Vui lòng thử lại sau ${lim.retryAfterSec} giây.` });
+            return;
+        }
+        try {
+            const setup = db.beginStaffTotpSetup(sessions.staff.userId);
+            db.recordSecurityEvent({
+                event: 'TOTP_SETUP_STARTED',
+                severity: 'info',
+                ip: clientIp,
+                scope: 'admin',
+                userId: sessions.staff.userId,
+                role: sessions.staff.role,
+                path: pathname,
+                status: 200,
+                detail: 'Admin khởi tạo khóa bí mật 2FA TOTP.'
+            });
+            sendJson(req, res, 200, setup);
+        } catch (err) {
+            sendJson(req, res, err.statusCode || 400, { error: safeErrorMessage(err) });
+        }
+        return;
+    }
+
+    if (pathname === '/api/auth/staff/2fa/enable' && req.method === 'POST') {
+        const sessions = getSessions(req);
+        if (!sessions.staff) {
+            sendJson(req, res, 401, { error: 'Cần đăng nhập quản trị.' });
+            return;
+        }
+        if (sessions.staff.role !== 'admin') {
+            sendJson(req, res, 403, { error: 'Chỉ tài khoản admin được bật 2FA.' });
+            return;
+        }
+        const lim = sec.consumeRateLimit('totp-enable', `${clientIp}|${sessions.staff.userId}`, 10, 15 * 60 * 1000);
+        if (!lim.allowed) {
+            sendJson(req, res, 429, { error: `Thử sai mã OTP quá nhiều lần. Vui lòng đợi ${lim.retryAfterSec} giây.` });
+            return;
+        }
+        try {
+            const body = await readJsonBody(req, 8 * 1024);
+            const result = db.confirmStaffTotpSetup(sessions.staff.userId, body.totpCode);
+            db.recordSecurityEvent({
+                event: 'TOTP_ENABLED',
+                severity: 'info',
+                ip: clientIp,
+                scope: 'admin',
+                userId: sessions.staff.userId,
+                role: sessions.staff.role,
+                path: pathname,
+                status: 200,
+                detail: 'Admin đã kích hoạt xác thực 2 lớp (2FA TOTP).'
+            });
+            sendJson(req, res, 200, { ok: true, ...result });
+        } catch (err) {
+            sendJson(req, res, err.statusCode || 400, { error: safeErrorMessage(err) });
+        }
+        return;
+    }
+
+    if (pathname === '/api/auth/staff/2fa/disable' && req.method === 'POST') {
+        const sessions = getSessions(req);
+        if (!sessions.staff) {
+            sendJson(req, res, 401, { error: 'Cần đăng nhập quản trị.' });
+            return;
+        }
+        if (sessions.staff.role !== 'admin') {
+            sendJson(req, res, 403, { error: 'Chỉ tài khoản admin được tắt 2FA.' });
+            return;
+        }
+        const lim = sec.consumeRateLimit('totp-disable', `${clientIp}|${sessions.staff.userId}`, 5, 15 * 60 * 1000);
+        if (!lim.allowed) {
+            sendJson(req, res, 429, { error: `Thao tác quá nhiều lần. Vui lòng đợi ${lim.retryAfterSec} giây.` });
+            return;
+        }
+        try {
+            const body = await readJsonBody(req, 8 * 1024);
+            const result = db.disableStaffTotp(sessions.staff.userId, body.currentPassword, body.totpCode);
+            db.recordSecurityEvent({
+                event: 'TOTP_DISABLED',
+                severity: 'medium',
+                ip: clientIp,
+                scope: 'admin',
+                userId: sessions.staff.userId,
+                role: sessions.staff.role,
+                path: pathname,
+                status: 200,
+                detail: 'Admin đã tắt xác thực 2 lớp (2FA TOTP).'
+            });
+            sendJson(req, res, 200, { ok: true, ...result });
+        } catch (err) {
+            sendJson(req, res, err.statusCode || 400, { error: safeErrorMessage(err) });
+        }
+        return;
+    }
+
+    if (pathname === '/api/security/issue-reset-token' && req.method === 'POST') {
+        const sessions = getSessions(req);
+        if (!sessions.staff) {
+            sendJson(req, res, 401, { error: 'Cần đăng nhập quản trị.' });
+            return;
+        }
+        if (sessions.staff.role !== 'admin') {
+            db.recordSecurityEvent({
+                event: 'RBAC_DENIED_403',
+                severity: 'high',
+                ip: clientIp,
+                scope: 'admin',
+                userId: sessions.staff.userId,
+                role: sessions.staff.role,
+                path: pathname,
+                status: 403,
+                detail: 'Cố cấp mã đặt lại mật khẩu khi không có quyền admin.'
+            });
+            sendJson(req, res, 403, { error: 'Chỉ tài khoản Ban Giám Đốc (admin) được cấp mã đặt lại mật khẩu.' });
+            return;
+        }
+        const lim = sec.consumeRateLimit('issue-reset', `${clientIp}|${sessions.staff.userId}`, 10, 15 * 60 * 1000);
+        if (!lim.allowed) {
+            sendJson(req, res, 429, { error: `Cấp mã quá nhiều lần. Vui lòng đợi ${lim.retryAfterSec} giây.` });
+            return;
+        }
+        try {
+            const body = await readJsonBody(req, 8 * 1024);
+            const issued = db.createPasswordResetToken(body.scope, body.identifier, sessions.staff.userId);
+            // Tuyệt đối không ghi mã token thô vào nhật ký
+            db.recordSecurityEvent({
+                event: 'RESET_TOKEN_ISSUED',
+                severity: 'medium',
+                ip: clientIp,
+                scope: 'admin',
+                userId: sessions.staff.userId,
+                role: sessions.staff.role,
+                path: pathname,
+                status: 200,
+                detail: `Cấp mã đặt lại mật khẩu 1 lần (hạn 15 phút) cho ${issued.scope}:${issued.userId} (${issued.accountName}).`
+            });
+            sendJson(req, res, 200, issued);
+        } catch (err) {
+            sendJson(req, res, err.statusCode || 400, { error: safeErrorMessage(err) });
+        }
+        return;
+    }
+
+    if (pathname === '/api/auth/password-reset/confirm' && req.method === 'POST') {
+        const lim = sec.consumeRateLimit('reset-confirm', clientIp, 5, 15 * 60 * 1000);
+        if (!lim.allowed) {
+            db.recordSecurityEvent({
+                event: 'RATE_LIMITED_429',
+                severity: 'high',
+                ip: clientIp,
+                path: pathname,
+                status: 429,
+                detail: 'Vượt giới hạn thử mã đặt lại mật khẩu.'
+            });
+            sendJson(req, res, 429, { error: `Thử đặt lại mật khẩu quá nhiều lần. Vui lòng thử lại sau ${lim.retryAfterSec} giây.` });
+            return;
+        }
+        try {
+            const body = await readJsonBody(req, 16 * 1024);
+            const user = db.consumePasswordResetToken(body.scope, body.identifier, body.token, body.newPassword);
+            const targetId = user.MaNV || user.MaKH || '';
+            db.recordSecurityEvent({
+                event: 'PASSWORD_RESET_SUCCESS',
+                severity: 'info',
+                ip: clientIp,
+                scope: body.scope === 'admin' ? 'admin' : 'guest',
+                userId: targetId,
+                path: pathname,
+                status: 200,
+                detail: `Đặt lại mật khẩu thành công bằng mã 1 lần và thu hồi toàn bộ phiên cũ (${targetId}).`
+            });
+            sendJson(req, res, 200, {
+                ok: true,
+                message: 'Đặt lại mật khẩu thành công. Toàn bộ phiên cũ đã được thu hồi; vui lòng đăng nhập bằng mật khẩu mới.'
+            });
+        } catch (err) {
+            db.recordSecurityEvent({
+                event: 'PASSWORD_RESET_FAILED',
+                severity: 'medium',
+                ip: clientIp,
+                path: pathname,
+                status: err.statusCode || 400,
+                detail: 'Mã đặt lại mật khẩu không hợp lệ, đã hết hạn hoặc mật khẩu mới không đạt chuẩn.'
+            });
+            sendJson(req, res, err.statusCode || 400, { error: safeErrorMessage(err) });
+        }
+        return;
+    }
+
+    // =========================================================
+    // SECURITY AUDIT & SESSION MANAGEMENT API (ADMIN ONLY)
+    // =========================================================
+    if (pathname === '/api/security/overview' && req.method === 'GET') {
+        const sessions = getSessions(req);
+        if (!sessions.staff) {
+            sendJson(req, res, 401, { error: 'Cần đăng nhập quản trị để xem nhật ký an ninh.' });
+            return;
+        }
+        if (sessions.staff.role !== 'admin') {
+            db.recordSecurityEvent({
+                event: 'RBAC_DENIED_403',
+                severity: 'medium',
+                ip: clientIp,
+                scope: 'admin',
+                userId: sessions.staff.userId,
+                role: sessions.staff.role,
+                path: pathname,
+                status: 403,
+                detail: 'Truy cập trái phép bảng điều khiển An ninh & Phiên.'
+            });
+            sendJson(req, res, 403, { error: 'Chỉ tài khoản Ban Giám Đốc (admin) mới có quyền giám sát an ninh hệ thống.' });
+            return;
+        }
+        const logs = db.getSecurityAuditLogs(100);
+        const activeSessions = db.listActiveSessions();
+        const cutoff24h = Date.now() - 24 * 60 * 60 * 1000;
+        const recent24h = logs.filter(l => {
+            const t = Date.parse(l.ThoiGian || '');
+            return Number.isFinite(t) && t >= cutoff24h;
+        });
+        const failedLogins24h = recent24h.filter(l => l.SuKien === 'LOGIN_FAILED' || l.SuKien === 'RATE_LIMITED_429').length;
+        const blockedRequests24h = recent24h.filter(l =>
+            l.SuKien === 'CSRF_BLOCKED' || l.SuKien === 'RBAC_DENIED_403' || l.SuKien === 'SENSITIVE_ASSET_DENIED'
+        ).length;
+        sendJson(req, res, 200, {
+            summary: {
+                totalEvents24h: recent24h.length,
+                failedLogins24h,
+                blockedRequests24h,
+                activeSessionsCount: activeSessions.length
+            },
+            sessions: activeSessions,
+            logs,
+            totpStatus: db.getStaffTotpStatus(sessions.staff.userId)
+        });
+        return;
+    }
+
+    if (pathname === '/api/security/revoke-user-sessions' && req.method === 'POST') {
+        const sessions = getSessions(req);
+        if (!sessions.staff) {
+            sendJson(req, res, 401, { error: 'Cần đăng nhập quản trị.' });
+            return;
+        }
+        if (sessions.staff.role !== 'admin') {
+            db.recordSecurityEvent({
+                event: 'RBAC_DENIED_403',
+                severity: 'high',
+                ip: clientIp,
+                scope: 'admin',
+                userId: sessions.staff.userId,
+                role: sessions.staff.role,
+                path: pathname,
+                status: 403,
+                detail: 'Cố thu hồi phiên đăng nhập khi không có quyền admin.'
+            });
+            sendJson(req, res, 403, { error: 'Chỉ tài khoản admin mới được thu hồi phiên người dùng khác.' });
+            return;
+        }
+        try {
+            const body = await readJsonBody(req, 16 * 1024);
+            const scope = body.scope === 'admin' ? 'admin' : body.scope === 'guest' ? 'guest' : '';
+            const userId = String(body.userId || '').trim();
+            if (!scope || !userId) {
+                sendJson(req, res, 400, { error: 'Thiếu thông tin scope hoặc mã người dùng cần thu hồi.' });
+                return;
+            }
+            const keepSelf = scope === 'admin' && userId === sessions.staff.userId ? sessions.staffToken : '';
+            const revoked = db.deleteUserSessions(scope, userId, keepSelf);
+            db.recordSecurityEvent({
+                event: 'SESSIONS_REVOKED',
+                severity: 'medium',
+                ip: clientIp,
+                scope: 'admin',
+                userId: sessions.staff.userId,
+                role: sessions.staff.role,
+                path: pathname,
+                status: 200,
+                detail: `Admin thu hồi ${revoked} phiên của ${scope}:${userId}.`
+            });
+            sendJson(req, res, 200, { ok: true, revoked });
+        } catch (err) {
+            sendJson(req, res, err.statusCode || 400, { error: safeErrorMessage(err) });
+        }
         return;
     }
 
@@ -346,35 +1088,108 @@ const server = http.createServer(async (req, res) => {
             const scope = body.scope === 'admin' ? 'admin' : 'guest';
             const sessions = getSessions(req);
             const activeSession = scope === 'admin' ? sessions.staff : sessions.guest;
+            const writeLimit = sec.consumeRateLimit('storage-write', `${clientIp}|${activeSession?.userId || 'anon'}`, 120, 60 * 1000);
+            if (!writeLimit.allowed) {
+                db.recordSecurityEvent({
+                    event: 'RATE_LIMITED_429',
+                    severity: 'medium',
+                    ip: clientIp,
+                    scope,
+                    userId: activeSession?.userId || '',
+                    role: activeSession?.role || '',
+                    path: pathname,
+                    status: 429,
+                    detail: 'Vượt tốc độ ghi dữ liệu API (/api/storage).'
+                });
+                sendJson(req, res, 429, { error: `Thao tác quá nhanh. Vui lòng thử lại sau ${writeLimit.retryAfterSec} giây.` });
+                return;
+            }
             const result = db.updateScopedStorage(body.items || {}, scope, activeSession);
             sendJson(req, res, 200, result);
         } catch (err) {
-            sendJson(req, res, err.statusCode || 400, { error: err.message });
+            if (err && err.statusCode === 403) {
+                const sessions = getSessions(req);
+                const active = sessions.staff || sessions.guest;
+                db.recordSecurityEvent({
+                    event: 'RBAC_DENIED_403',
+                    severity: 'high',
+                    ip: clientIp,
+                    scope: active?.scope || '',
+                    userId: active?.userId || '',
+                    role: active?.role || '',
+                    path: pathname,
+                    status: 403,
+                    detail: err.message || 'Vi phạm phân quyền ghi dữ liệu.'
+                });
+            }
+            sendJson(req, res, err.statusCode || 400, { error: safeErrorMessage(err) });
         }
         return;
     }
 
     if (pathname === '/api/storage/reset' && req.method === 'POST') {
+        if (process.env.DISABLE_DEMO_RESET === '1') {
+            sendJson(req, res, 404, { error: 'Chức năng đặt lại dữ liệu demo đã bị tắt ở môi trường production.' });
+            return;
+        }
         const sessions = getSessions(req);
         if (!sessions.staff) {
             sendJson(req, res, 401, { error: 'Cần đăng nhập quản trị để đặt lại dữ liệu.' });
             return;
         }
         if (sessions.staff.role !== 'admin') {
+            db.recordSecurityEvent({
+                event: 'RBAC_DENIED_403',
+                severity: 'high',
+                ip: clientIp,
+                scope: 'admin',
+                userId: sessions.staff.userId,
+                role: sessions.staff.role,
+                path: pathname,
+                status: 403,
+                detail: 'Cố đặt lại toàn bộ CSDL khi không có quyền admin.'
+            });
             sendJson(req, res, 403, { error: 'Chỉ tài khoản Ban Giám Đốc (admin) mới có quyền đặt lại cơ sở dữ liệu.' });
             return;
         }
-        sendJson(req, res, 200, db.resetToSeed());
+        const resetResult = db.resetToSeed();
+        db.recordSecurityEvent({
+            event: 'DB_RESET',
+            severity: 'medium',
+            ip: clientIp,
+            scope: 'admin',
+            userId: sessions.staff.userId,
+            role: sessions.staff.role,
+            path: pathname,
+            status: 200,
+            detail: 'Admin đặt lại cơ sở dữ liệu về trạng thái gốc.'
+        });
+        sendJson(req, res, 200, resetResult);
         return;
     }
 
     if (pathname === '/api/db/tables' && req.method === 'GET') {
+        if (process.env.DISABLE_DEMO_RESET === '1') {
+            sendJson(req, res, 404, { error: 'API không khả dụng ở môi trường production.' });
+            return;
+        }
         const sessions = getSessions(req);
         if (!sessions.staff) {
             sendJson(req, res, 401, { error: 'Cần đăng nhập quản trị để truy xuất bảng cơ sở dữ liệu.' });
             return;
         }
         if (sessions.staff.role !== 'admin') {
+            db.recordSecurityEvent({
+                event: 'RBAC_DENIED_403',
+                severity: 'medium',
+                ip: clientIp,
+                scope: 'admin',
+                userId: sessions.staff.userId,
+                role: sessions.staff.role,
+                path: pathname,
+                status: 403,
+                detail: 'Truy xuất cấu trúc bảng DB không đúng quyền.'
+            });
             sendJson(req, res, 403, { error: 'Chỉ tài khoản admin mới được truy xuất cấu trúc bảng.' });
             return;
         }
@@ -405,10 +1220,21 @@ const server = http.createServer(async (req, res) => {
             return;
         }
         if (!['admin', 'truongca', 'kiemtoan'].includes(sessions.staff.role)) {
+            db.recordSecurityEvent({
+                event: 'RBAC_DENIED_403',
+                severity: 'medium',
+                ip: clientIp,
+                scope: 'admin',
+                userId: sessions.staff.userId,
+                role: sessions.staff.role,
+                path: pathname,
+                status: 403,
+                detail: 'Truy cập AI Giám sát không đúng vai trò.'
+            });
             sendJson(req, res, 403, { error: 'Chỉ Admin, Trưởng ca hoặc Kiểm toán được truy cập AI Giám sát vận hành.' });
             return;
         }
-        const limit = sec.consumeRateLimit('ai-monitor', sessions.staff.userId || sec.getClientIp(req), 30);
+        const limit = sec.consumeRateLimit('ai-monitor', sessions.staff.userId || clientIp, 30);
         if (!limit.allowed) {
             sendJson(req, res, 429, { error: `Vượt giới hạn gọi AI Giám sát. Thử lại sau ${limit.retryAfterSec} giây.` });
             return;
@@ -433,10 +1259,21 @@ const server = http.createServer(async (req, res) => {
             return;
         }
         if (!['admin', 'truongca', 'kiemtoan'].includes(sessions.staff.role)) {
+            db.recordSecurityEvent({
+                event: 'RBAC_DENIED_403',
+                severity: 'medium',
+                ip: clientIp,
+                scope: 'admin',
+                userId: sessions.staff.userId,
+                role: sessions.staff.role,
+                path: pathname,
+                status: 403,
+                detail: 'Tạo tóm tắt Night Audit AI không đúng vai trò.'
+            });
             sendJson(req, res, 403, { error: 'Chỉ Admin, Trưởng ca hoặc Kiểm toán được tạo tóm tắt Night Audit AI.' });
             return;
         }
-        const limit = sec.consumeRateLimit('ai-brief', sessions.staff.userId || sec.getClientIp(req), 20);
+        const limit = sec.consumeRateLimit('ai-brief', sessions.staff.userId || clientIp, 20);
         if (!limit.allowed) {
             sendJson(req, res, 429, { error: `Vượt giới hạn gọi AI tóm tắt. Thử lại sau ${limit.retryAfterSec} giây.` });
             return;
@@ -446,7 +1283,7 @@ const server = http.createServer(async (req, res) => {
             const result = await ai.generateNightAuditBrief(buildAiState(), String(body?.date || '').trim());
             sendJson(req, res, 200, result);
         } catch (err) {
-            sendJson(req, res, err.statusCode || 400, { error: err.message });
+            sendJson(req, res, err.statusCode || 400, { error: safeErrorMessage(err) });
         }
         return;
     }
@@ -458,10 +1295,21 @@ const server = http.createServer(async (req, res) => {
             return;
         }
         if (!['admin', 'letan', 'truongca'].includes(sessions.staff.role)) {
+            db.recordSecurityEvent({
+                event: 'RBAC_DENIED_403',
+                severity: 'medium',
+                ip: clientIp,
+                scope: 'admin',
+                userId: sessions.staff.userId,
+                role: sessions.staff.role,
+                path: pathname,
+                status: 403,
+                detail: 'Sử dụng AI OCR giấy tờ không đúng vai trò.'
+            });
             sendJson(req, res, 403, { error: 'Chỉ Lễ tân, Trưởng ca hoặc Admin mới được quét giấy tờ OCR.' });
             return;
         }
-        const limit = sec.consumeRateLimit('ai-ocr', sessions.staff.userId || sec.getClientIp(req), 20);
+        const limit = sec.consumeRateLimit('ai-ocr', sessions.staff.userId || clientIp, 20);
         if (!limit.allowed) {
             sendJson(req, res, 429, { error: `Quá nhiều lượt quét OCR. Thử lại sau ${limit.retryAfterSec} giây.` });
             return;
@@ -477,7 +1325,7 @@ const server = http.createServer(async (req, res) => {
             });
             sendJson(req, res, 200, result);
         } catch (err) {
-            sendJson(req, res, err.statusCode || 400, { error: err.message });
+            sendJson(req, res, err.statusCode || 400, { error: safeErrorMessage(err) });
         }
         return;
     }
@@ -503,13 +1351,15 @@ const server = http.createServer(async (req, res) => {
         return;
     }
 
-    // Trang quản trị PMS
+    // Trang quản trị PMS (chỉ tải script nghiệp vụ nội bộ sau khi nhân viên đã đăng nhập)
     if (isAdminSubdomain && (pathname === '/' || pathname === '/admin' || pathname === '/admin/' || pathname === '/pms' || pathname === '/pms/')) {
-        serveHtmlPage(req, res, adminHtmlFile, rewriteAdminHtml, { allowCamera: true });
+        const isStaffAuthed = Boolean(getSessions(req).staff);
+        serveHtmlPage(req, res, adminHtmlFile, html => rewriteAdminHtml(html, { isAuthed: isStaffAuthed }), { allowCamera: true });
         return;
     }
     if (pathname === '/admin' || pathname === '/admin/' || pathname === '/pms' || pathname === '/pms/') {
-        serveHtmlPage(req, res, adminHtmlFile, rewriteAdminHtml, { allowCamera: true });
+        const isStaffAuthed = Boolean(getSessions(req).staff);
+        serveHtmlPage(req, res, adminHtmlFile, html => rewriteAdminHtml(html, { isAuthed: isStaffAuthed }), { allowCamera: true });
         return;
     }
 
@@ -519,9 +1369,25 @@ const server = http.createServer(async (req, res) => {
         return;
     }
 
-    // Phục vụ tài nguyên JS/CSS qua đường dẫn ảo đã đăng ký
+    // Phục vụ tài nguyên JS/CSS qua đường dẫn ảo đã đăng ký (tự động rút gọn & xóa chú thích nguồn)
     if (VIRTUAL_ASSETS.has(pathname)) {
-        serveStaticFile(req, res, VIRTUAL_ASSETS.get(pathname), 'no-store');
+        if (STAFF_ONLY_ASSETS.has(pathname)) {
+            const sessions = getSessions(req);
+            if (!sessions.staff) {
+                db.recordSecurityEvent({
+                    event: 'SENSITIVE_ASSET_DENIED',
+                    severity: 'medium',
+                    ip: clientIp,
+                    scope: 'admin',
+                    path: pathname,
+                    status: 401,
+                    detail: 'Chặn tải mã nguồn nghiệp vụ PMS khi chưa đăng nhập nhân viên.'
+                });
+                sendJson(req, res, 401, { error: 'Yêu cầu đăng nhập nhân viên để truy cập phân hệ PMS.' });
+                return;
+            }
+        }
+        serveStaticFile(req, res, VIRTUAL_ASSETS.get(pathname), 'no-store', { minify: true });
         return;
     }
 

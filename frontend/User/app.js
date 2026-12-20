@@ -977,6 +977,125 @@ function taiDuLieuProfile() {
     document.getElementById('prof-email').innerText = user.Email || 'Chưa cập nhật';
 }
 
+function hienThongBaoDoiMatKhauKhach(message, isError = false) {
+    const el = document.getElementById('guest-pass-msg');
+    if (!el) return;
+    el.innerText = message;
+    el.classList.remove('hidden', 'text-red-600', 'text-[#1d6342]');
+    el.classList.add(isError ? 'text-red-600' : 'text-[#1d6342]');
+}
+
+async function xuLyDoiMatKhauKhach(e) {
+    e.preventDefault();
+    const curPass = document.getElementById('guest-cur-pass')?.value || '';
+    const newPass = document.getElementById('guest-new-pass')?.value || '';
+    const confirmPass = document.getElementById('guest-confirm-pass')?.value || '';
+    const submitBtn = e.submitter || e.target?.querySelector('button[type=submit]');
+
+    if (!window.SSASync?.serverMode) {
+        hienThongBaoDoiMatKhauKhach('Tính năng đổi mật khẩu yêu cầu kết nối máy chủ bảo mật.', true);
+        return;
+    }
+    if (newPass.length < 6 || !/[A-Za-z]/.test(newPass) || !/\d/.test(newPass)) {
+        hienThongBaoDoiMatKhauKhach('Mật khẩu mới phải tối thiểu 6 ký tự, gồm cả chữ cái và chữ số.', true);
+        return;
+    }
+    if (newPass !== confirmPass) {
+        hienThongBaoDoiMatKhauKhach('Mật khẩu nhập lại chưa khớp.', true);
+        return;
+    }
+
+    if (submitBtn) submitBtn.disabled = true;
+    try {
+        const res = await fetch('/api/auth/customer/change-password', {
+            method: 'POST',
+            credentials: 'same-origin',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ currentPassword: curPass, newPassword: newPass })
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) {
+            hienThongBaoDoiMatKhauKhach(data.error || 'Không thể đổi mật khẩu.', true);
+            return;
+        }
+        document.getElementById('guest-change-pass-form')?.reset();
+        hienThongBaoDoiMatKhauKhach('Đổi mật khẩu thành công. Các phiên trên thiết bị khác đã được đăng xuất.', false);
+        hienThongBao('Đã cập nhật mật khẩu tài khoản thành công.');
+    } catch {
+        hienThongBaoDoiMatKhauKhach('Không thể kết nối máy chủ để đổi mật khẩu.', true);
+    } finally {
+        if (submitBtn) submitBtn.disabled = false;
+    }
+}
+
+async function xuLyDangXuatTatCaKhach() {
+    if (!window.SSASync?.serverMode) return;
+    if (!confirm('Bạn có chắc muốn thu hồi và đăng xuất tài khoản khỏi tất cả trình duyệt/thiết bị không?')) return;
+    try {
+        await fetch('/api/auth/customer/logout-all', { method: 'POST', credentials: 'same-origin' });
+    } catch {}
+    localStorage.removeItem('CurrentUser');
+    await window.SSASync.refresh(false);
+    window.SSASync.notifyAuthChange?.();
+    dongModal('profile-modal');
+    checkLoginStatus();
+    taiDuLieuProfile();
+    if (typeof xoaTrangThaiVoucherKhiDangXuat === 'function') xoaTrangThaiVoucherKhiDangXuat();
+    hienThongBao('Đã thu hồi toàn bộ phiên đăng nhập trên mọi thiết bị.');
+}
+
+function chuyenCheDoDatLaiMatKhauKhach() {
+    const form = document.getElementById('guest-reset-form');
+    if (!form) return;
+    form.classList.toggle('hidden');
+    document.getElementById('guest-reset-msg')?.classList.add('hidden');
+}
+
+async function xuLyDatLaiMatKhauKhachBangMa(e) {
+    e.preventDefault();
+    const identifier = document.getElementById('guest-reset-user')?.value.trim() || '';
+    const token = document.getElementById('guest-reset-token')?.value.trim() || '';
+    const newPassword = document.getElementById('guest-reset-pass')?.value || '';
+    const confirmPassword = document.getElementById('guest-reset-confirm')?.value || '';
+    const msgEl = document.getElementById('guest-reset-msg');
+    const showMsg = (txt, isErr) => {
+        if (!msgEl) return;
+        msgEl.innerText = txt;
+        msgEl.classList.remove('hidden', 'text-red-600', 'text-[#1d6342]');
+        msgEl.classList.add(isErr ? 'text-red-600' : 'text-[#1d6342]');
+    };
+    if (newPassword.length < 6 || !/[A-Za-z]/.test(newPassword) || !/\d/.test(newPassword)) {
+        showMsg('Mật khẩu mới phải tối thiểu 6 ký tự, gồm cả chữ cái và chữ số.', true);
+        return;
+    }
+    if (newPassword !== confirmPassword) {
+        showMsg('Mật khẩu nhập lại chưa khớp.', true);
+        return;
+    }
+    const btn = e.submitter || e.target?.querySelector('button[type=submit]');
+    if (btn) btn.disabled = true;
+    try {
+        const res = await fetch('/api/auth/password-reset/confirm', {
+            method: 'POST',
+            credentials: 'same-origin',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ scope: 'guest', identifier, token, newPassword })
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) {
+            showMsg(data.error || 'Không thể đặt lại mật khẩu.', true);
+            return;
+        }
+        e.target.reset();
+        showMsg(data.message || 'Đặt lại mật khẩu thành công. Bạn có thể đăng nhập ngay bên trên.', false);
+        hienThongBao('Đặt lại mật khẩu thành công.');
+    } catch {
+        showMsg('Không thể kết nối máy chủ.', true);
+    } finally {
+        if (btn) btn.disabled = false;
+    }
+}
+
 // ==========================================
 // 4. NGHIEP VU DAT PHONG
 // ==========================================

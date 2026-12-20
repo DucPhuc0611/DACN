@@ -8,3 +8,8 @@ TaiKhoan_PMS.txt
 backend/database/*.db-wal
 backend/database/*.db-shm
 backend/database/live_data_sqlserver.sql
+.env
+.env.*
+!.env.example
+backups/
+*.bak

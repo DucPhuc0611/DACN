@@ -228,6 +228,8 @@ async function xuLyDangNhapAdmin(e) {
 
     const username = document.getElementById('login-user').value.trim().toLowerCase();
     const password = document.getElementById('login-pass').value;
+    const totpInput = document.getElementById('login-totp');
+    const totpCode = totpInput ? totpInput.value.trim() : '';
     const submitBtn = e.submitter || e.target.querySelector('button[type=submit]');
     document.getElementById('login-error')?.classList.add('hidden');
 
@@ -242,24 +244,73 @@ async function xuLyDangNhapAdmin(e) {
             method: 'POST',
             credentials: 'same-origin',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ username, password })
+            body: JSON.stringify({ username, password, totpCode })
         });
         const data = await res.json().catch(() => ({}));
         if (!res.ok || !data.staff) {
+            if (data.requireTotp) {
+                document.getElementById('login-totp-wrap')?.classList.remove('hidden');
+                totpInput?.focus();
+            }
             hienLoiDangNhapAdmin(data.error || 'Sai tên đăng nhập hoặc mật khẩu. Vui lòng kiểm tra lại.');
             return;
         }
         luuPhienAdmin(data.staff);
-        await window.SSASync.refresh(false);
-        initSharedDB();
-        document.getElementById('login-screen').classList.add('hidden');
-        document.getElementById('login-error')?.classList.add('hidden');
-        document.getElementById('login-form').reset();
-        apDungPhanQuyen(data.staff);
+        window.SSASync?.notifyAuthChange?.();
+        // Tải lại trang sau khi xác thực để máy chủ cấp đầy đủ phân hệ PMS đã bảo vệ
+        window.location.reload();
+        return;
     } catch {
         hienLoiDangNhapAdmin('Không thể kết nối máy chủ xác thực PMS.');
     } finally {
         if (submitBtn) submitBtn.disabled = false;
+    }
+}
+
+function chuyenCheDoDatLaiMatKhauAdmin() {
+    const form = document.getElementById('staff-reset-form');
+    if (!form) return;
+    form.classList.toggle('hidden');
+    document.getElementById('staff-reset-msg')?.classList.add('hidden');
+}
+
+async function xuLyDatLaiMatKhauAdminBangMa(e) {
+    e.preventDefault();
+    const identifier = document.getElementById('staff-reset-user')?.value.trim() || '';
+    const token = document.getElementById('staff-reset-token')?.value.trim() || '';
+    const newPassword = document.getElementById('staff-reset-pass')?.value || '';
+    const confirmPassword = document.getElementById('staff-reset-confirm')?.value || '';
+    const msgEl = document.getElementById('staff-reset-msg');
+    const showMsg = (txt, isErr) => {
+        if (!msgEl) return;
+        msgEl.innerText = txt;
+        msgEl.classList.remove('hidden', 'text-red-600', 'text-[#1d6342]');
+        msgEl.classList.add(isErr ? 'text-red-600' : 'text-[#1d6342]');
+    };
+    if (newPassword !== confirmPassword) {
+        showMsg('Mật khẩu nhập lại chưa khớp.', true);
+        return;
+    }
+    const btn = e.submitter || e.target?.querySelector('button[type=submit]');
+    if (btn) btn.disabled = true;
+    try {
+        const res = await fetch('/api/auth/password-reset/confirm', {
+            method: 'POST',
+            credentials: 'same-origin',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ scope: 'admin', identifier, token, newPassword })
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) {
+            showMsg(data.error || 'Không thể đặt lại mật khẩu.', true);
+            return;
+        }
+        e.target.reset();
+        showMsg(data.message || 'Đặt lại mật khẩu thành công. Hãy đăng nhập bằng mật khẩu mới.', false);
+    } catch {
+        showMsg('Lỗi kết nối máy chủ.', true);
+    } finally {
+        if (btn) btn.disabled = false;
     }
 }
 
@@ -304,7 +355,7 @@ function apDungPhanQuyen(fallbackStaff = null) {
 }
 
 function chuyenTab(tabName) {
-    const tabs = ['dashboard', 'rooms', 'bookings', 'technical', 'customers'];
+    const tabs = ['dashboard', 'rooms', 'bookings', 'technical', 'customers', 'security'];
     if (!tabs.includes(tabName)) return;
 
     activeTab = tabName;
@@ -323,7 +374,8 @@ function chuyenTab(tabName) {
         rooms: 'Sơ Đồ Trạng Thái Phòng',
         bookings: 'Hồ Sơ Lưu Trú',
         technical: 'Quản Lý Kỹ Thuật',
-        customers: 'Hồ Sơ Khách Hàng'
+        customers: 'Hồ Sơ Khách Hàng',
+        security: 'An Ninh & Quản Lý Phiên'
     };
     document.getElementById('page-title').innerText = titles[tabName];
 
@@ -332,6 +384,7 @@ function chuyenTab(tabName) {
     if (tabName === 'bookings') veBangDatPhong();
     if (tabName === 'technical') veBangSuCoKyThuat();
     if (tabName === 'customers') veBangKhachHang();
+    if (tabName === 'security') taiDuLieuAnNinh();
 }
 
 function capNhatHeaderActions(tabName) {
@@ -905,6 +958,303 @@ function veBangKhachHang() {
 }
 
 // ============================================================
+// AN NINH HE THONG, QUAN LY PHIEN VA DOI MAT KHAU NHAN VIEN
+// ============================================================
+function mauMucDoAnNinh(severity) {
+    if (severity === 'high') return 'bg-red-100 text-red-700';
+    if (severity === 'medium') return 'bg-amber-100 text-amber-800';
+    if (severity === 'low') return 'bg-blue-100 text-blue-700';
+    return 'bg-gray-100 text-gray-600';
+}
+
+async function taiDuLieuAnNinh() {
+    if (!currentStaff || currentStaff.ChucDanh !== 'admin') return;
+    const sessBody = document.getElementById('table-active-sessions');
+    const logBody = document.getElementById('table-security-logs');
+    if (sessBody) sessBody.innerHTML = taoDongTrong(8, 'Đang tải danh sách phiên...');
+    if (logBody) logBody.innerHTML = taoDongTrong(8, 'Đang tải nhật ký an ninh...');
+
+    try {
+        const res = await fetch('/api/security/overview', {
+            credentials: 'same-origin',
+            cache: 'no-store'
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) {
+            const msg = escapeHTML(data.error || 'Không thể tải dữ liệu an ninh.');
+            if (sessBody) sessBody.innerHTML = taoDongTrong(8, msg);
+            if (logBody) logBody.innerHTML = taoDongTrong(8, msg);
+            return;
+        }
+        const s = data.summary || {};
+        const setTxt = (id, val) => { const el = document.getElementById(id); if (el) el.innerText = String(val ?? 0); };
+        setTxt('sec-stat-events', s.totalEvents24h || 0);
+        setTxt('sec-stat-failed', s.failedLogins24h || 0);
+        setTxt('sec-stat-blocked', s.blockedRequests24h || 0);
+        setTxt('sec-stat-sessions', s.activeSessionsCount || 0);
+        capNhatGiaoDien2FA(data.totpStatus || { enabled: false });
+
+        const sessions = Array.isArray(data.sessions) ? data.sessions : [];
+        if (sessBody) {
+            sessBody.innerHTML = sessions.length
+                ? sessions.map(item => `
+                    <tr class="border-b hover:bg-gray-50">
+                        <td class="p-3 font-mono text-xs">${escapeHTML(item.sessionId)}</td>
+                        <td class="p-3"><span class="px-2 py-0.5 text-xs font-semibold ${item.scope === 'admin' ? 'bg-[#1f332b] text-white' : 'bg-[#efede4] text-[#1f332b]'}">${item.scope === 'admin' ? 'PMS Admin' : 'Khách hàng'}</span></td>
+                        <td class="p-3 font-semibold text-dark">${escapeHTML(item.name)} <span class="text-xs text-gray-500">(${escapeHTML(item.userId)})</span></td>
+                        <td class="p-3 text-xs uppercase text-gray-600">${escapeHTML(item.role)}</td>
+                        <td class="p-3 font-mono text-xs text-gray-600">${escapeHTML(item.ip)}</td>
+                        <td class="p-3 text-xs text-gray-500">${escapeHTML(formatNgayGio(item.lastActiveAt))}</td>
+                        <td class="p-3 text-xs text-gray-500">${escapeHTML(formatNgayGio(item.expiresAt))}</td>
+                        <td class="p-3">
+                            <button type="button" data-revoke-scope="${escapeHTML(item.scope)}" data-revoke-user="${escapeHTML(item.userId)}" data-revoke-name="${escapeHTML(item.name)}" class="px-2.5 py-1 text-xs border border-red-300 text-red-700 hover:bg-red-50">Thu hồi phiên</button>
+                        </td>
+                    </tr>`).join('')
+                : taoDongTrong(8, 'Không có phiên đăng nhập nào đang hoạt động.');
+        }
+
+        const logs = Array.isArray(data.logs) ? data.logs : [];
+        if (logBody) {
+            logBody.innerHTML = logs.length
+                ? logs.map(l => `
+                    <tr class="border-b hover:bg-gray-50">
+                        <td class="p-3 text-xs text-gray-500 whitespace-nowrap">${escapeHTML(formatNgayGio(l.ThoiGian))}</td>
+                        <td class="p-3 font-mono text-xs font-semibold text-dark">${escapeHTML(l.SuKien)}</td>
+                        <td class="p-3"><span class="px-2 py-0.5 rounded-full text-[10px] font-bold uppercase ${mauMucDoAnNinh(l.MucDo)}">${escapeHTML(l.MucDo)}</span></td>
+                        <td class="p-3 font-mono text-xs text-gray-600">${escapeHTML(l.Ip || '—')}</td>
+                        <td class="p-3 text-xs">${escapeHTML(l.UserId || '—')}${l.Role ? ` <span class="text-gray-400">(${escapeHTML(l.Role)})</span>` : ''}</td>
+                        <td class="p-3 font-mono text-xs text-gray-600">${escapeHTML(l.DuongDan || '—')}</td>
+                        <td class="p-3 font-mono text-xs font-semibold">${escapeHTML(String(l.TrangThai || ''))}</td>
+                        <td class="p-3 text-xs text-gray-700">${escapeHTML(l.ChiTiet || '')}</td>
+                    </tr>`).join('')
+                : taoDongTrong(8, 'Chưa ghi nhận sự kiện an ninh nào.');
+        }
+    } catch {
+        if (sessBody) sessBody.innerHTML = taoDongTrong(8, 'Lỗi kết nối khi tải dữ liệu an ninh.');
+        if (logBody) logBody.innerHTML = taoDongTrong(8, 'Lỗi kết nối khi tải nhật ký an ninh.');
+    }
+}
+
+async function thuHoiPhienNguoiDung(scope, userId, name) {
+    if (!confirm(`Thu hồi các phiên đăng nhập đang hoạt động của ${name} (${userId})?`)) return;
+    try {
+        const res = await fetch('/api/security/revoke-user-sessions', {
+            method: 'POST',
+            credentials: 'same-origin',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ scope, userId })
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) {
+            alert(data.error || 'Không thể thu hồi phiên.');
+            return;
+        }
+        alert(`Đã thu hồi ${data.revoked ?? 0} phiên của ${name}.`);
+        taiDuLieuAnNinh();
+    } catch {
+        alert('Lỗi kết nối máy chủ khi thu hồi phiên.');
+    }
+}
+
+function moModalDoiMatKhauAdmin() {
+    if (!currentStaff) return;
+    document.getElementById('staff-password-form')?.reset();
+    const msg = document.getElementById('staff-pass-msg');
+    if (msg) msg.classList.add('hidden');
+    document.getElementById('staff-password-modal')?.classList.remove('hidden');
+}
+
+function dongModalDoiMatKhauAdmin() {
+    document.getElementById('staff-password-modal')?.classList.add('hidden');
+}
+
+function hienThongBaoDoiMatKhauAdmin(text, isError = false) {
+    const el = document.getElementById('staff-pass-msg');
+    if (!el) return;
+    el.innerText = text;
+    el.classList.remove('hidden', 'text-red-600', 'text-[#1d6342]');
+    el.classList.add(isError ? 'text-red-600' : 'text-[#1d6342]');
+}
+
+async function xuLyDoiMatKhauAdmin(e) {
+    e.preventDefault();
+    const curPass = document.getElementById('staff-cur-pass')?.value || '';
+    const newPass = document.getElementById('staff-new-pass')?.value || '';
+    const confirmPass = document.getElementById('staff-confirm-pass')?.value || '';
+    const submitBtn = e.submitter || e.target?.querySelector('button[type=submit]');
+
+    if (newPass.length < 6 || !/[A-Za-z]/.test(newPass) || !/\d/.test(newPass)) {
+        hienThongBaoDoiMatKhauAdmin('Mật khẩu mới phải từ 6 ký tự trở lên, gồm cả chữ cái và chữ số.', true);
+        return;
+    }
+    if (newPass !== confirmPass) {
+        hienThongBaoDoiMatKhauAdmin('Mật khẩu nhập lại không khớp.', true);
+        return;
+    }
+
+    if (submitBtn) submitBtn.disabled = true;
+    try {
+        const res = await fetch('/api/auth/staff/change-password', {
+            method: 'POST',
+            credentials: 'same-origin',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ currentPassword: curPass, newPassword: newPass })
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) {
+            hienThongBaoDoiMatKhauAdmin(data.error || 'Không thể đổi mật khẩu.', true);
+            return;
+        }
+        document.getElementById('staff-password-form')?.reset();
+        hienThongBaoDoiMatKhauAdmin('Đổi mật khẩu thành công. Toàn bộ phiên trên thiết bị khác đã bị thu hồi.', false);
+    } catch {
+        hienThongBaoDoiMatKhauAdmin('Không thể kết nối máy chủ để đổi mật khẩu.', true);
+    } finally {
+        if (submitBtn) submitBtn.disabled = false;
+    }
+}
+
+async function xuLyDangXuatTatCaAdmin() {
+    if (!confirm('Thu hồi và đăng xuất tài khoản nhân viên khỏi tất cả trình duyệt/thiết bị đang mở?')) return;
+    try {
+        await fetch('/api/auth/staff/logout-all', { method: 'POST', credentials: 'same-origin' });
+    } catch {}
+    window.SSASync?.clearSensitiveLocalCache?.();
+    window.SSASync?.notifyAuthChange?.();
+    xoaPhienAdmin();
+    window.location.reload();
+}
+
+function saoChepVanBan(elementId) {
+    const txt = document.getElementById(elementId)?.innerText || '';
+    if (!txt || txt === '---') return;
+    navigator.clipboard?.writeText(txt).catch(() => {});
+}
+
+function hienThongBao2FA(text, isError = false) {
+    const el = document.getElementById('totp-msg');
+    if (!el) return;
+    el.innerText = text;
+    el.classList.remove('hidden', 'text-red-600', 'text-[#1d6342]');
+    el.classList.add(isError ? 'text-red-600' : 'text-[#1d6342]');
+}
+
+function capNhatGiaoDien2FA(status) {
+    const enabled = Boolean(status && status.enabled);
+    const badge = document.getElementById('totp-status-badge');
+    if (badge) {
+        badge.innerText = enabled ? 'Đang bật 2FA' : 'Đang tắt';
+        badge.className = 'px-2.5 py-0.5 rounded-full text-xs font-semibold ' + (enabled ? 'bg-green-100 text-green-700' : 'bg-gray-100 text-gray-600');
+    }
+    document.getElementById('totp-panel-off')?.classList.toggle('hidden', enabled);
+    document.getElementById('totp-panel-on')?.classList.toggle('hidden', !enabled);
+    if (enabled) document.getElementById('totp-setup-box')?.classList.add('hidden');
+}
+
+async function batDauThietLap2FA() {
+    try {
+        const res = await fetch('/api/auth/staff/2fa/setup', { method: 'POST', credentials: 'same-origin' });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) {
+            hienThongBao2FA(data.error || 'Không thể khởi tạo 2FA.', true);
+            return;
+        }
+        const secretEl = document.getElementById('totp-secret-text');
+        const uriEl = document.getElementById('totp-uri-text');
+        if (secretEl) secretEl.innerText = data.secret || '---';
+        if (uriEl) uriEl.innerText = data.otpauthUrl || '---';
+        document.getElementById('totp-setup-box')?.classList.remove('hidden');
+        hienThongBao2FA('Đã tạo khóa bí mật 2FA. Nhập vào ứng dụng Authenticator rồi nhập mã 6 số để kích hoạt.', false);
+    } catch {
+        hienThongBao2FA('Lỗi kết nối khi khởi tạo 2FA.', true);
+    }
+}
+
+async function xacNhanKichHoat2FA(e) {
+    e.preventDefault();
+    const code = document.getElementById('totp-confirm-code')?.value.trim() || '';
+    try {
+        const res = await fetch('/api/auth/staff/2fa/enable', {
+            method: 'POST',
+            credentials: 'same-origin',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ totpCode: code })
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) {
+            hienThongBao2FA(data.error || 'Mã OTP không khớp.', true);
+            return;
+        }
+        e.target.reset();
+        capNhatGiaoDien2FA({ enabled: true });
+        hienThongBao2FA('Đã bật xác thực 2 lớp (2FA TOTP) thành công cho tài khoản Admin.', false);
+        taiDuLieuAnNinh();
+    } catch {
+        hienThongBao2FA('Lỗi kết nối khi kích hoạt 2FA.', true);
+    }
+}
+
+async function tatXacThuc2FA(e) {
+    e.preventDefault();
+    const currentPassword = document.getElementById('totp-disable-pass')?.value || '';
+    const totpCode = document.getElementById('totp-disable-code')?.value.trim() || '';
+    try {
+        const res = await fetch('/api/auth/staff/2fa/disable', {
+            method: 'POST',
+            credentials: 'same-origin',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ currentPassword, totpCode })
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) {
+            hienThongBao2FA(data.error || 'Không thể tắt 2FA.', true);
+            return;
+        }
+        e.target.reset();
+        capNhatGiaoDien2FA({ enabled: false });
+        hienThongBao2FA('Đã tắt xác thực 2 lớp (2FA TOTP).', false);
+        taiDuLieuAnNinh();
+    } catch {
+        hienThongBao2FA('Lỗi kết nối khi tắt 2FA.', true);
+    }
+}
+
+async function capMaDatLaiMatKhau(e) {
+    e.preventDefault();
+    const scope = document.getElementById('issue-reset-scope')?.value || 'guest';
+    const identifier = document.getElementById('issue-reset-user')?.value.trim() || '';
+    const msgEl = document.getElementById('issue-reset-msg');
+    const box = document.getElementById('issued-reset-box');
+    const showMsg = (txt, isErr) => {
+        if (!msgEl) return;
+        msgEl.innerText = txt;
+        msgEl.classList.remove('hidden', 'text-red-600', 'text-[#1d6342]');
+        msgEl.classList.add(isErr ? 'text-red-600' : 'text-[#1d6342]');
+    };
+    try {
+        const res = await fetch('/api/security/issue-reset-token', {
+            method: 'POST',
+            credentials: 'same-origin',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ scope, identifier })
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) {
+            box?.classList.add('hidden');
+            showMsg(data.error || 'Không thể tạo mã đặt lại mật khẩu.', true);
+            return;
+        }
+        document.getElementById('issued-reset-info').innerText = `Tài khoản: ${data.displayName} (${data.accountName}) · Hết hạn lúc ${formatNgayGio(data.expiresAt)}`;
+        document.getElementById('issued-reset-token').innerText = data.token;
+        box?.classList.remove('hidden');
+        showMsg('Đã tạo mã đặt lại mật khẩu 1 lần thành công.', false);
+        taiDuLieuAnNinh();
+    } catch {
+        showMsg('Lỗi kết nối máy chủ.', true);
+    }
+}
+
+// ============================================================
 // KHOI CHAY
 // ============================================================
 document.getElementById('login-form')?.addEventListener('submit', xuLyDangNhapAdmin);
@@ -932,6 +1282,16 @@ window.addEventListener('DOMContentLoaded', () => {
             reject: tuChoiSuaChuaSuCo
         };
         handlers[btn.dataset.incidentAction]?.(sc);
+    });
+
+    document.getElementById('table-active-sessions')?.addEventListener('click', event => {
+        const btn = event.target.closest('button[data-revoke-user]');
+        if (!btn) return;
+        thuHoiPhienNguoiDung(btn.dataset.revokeScope, btn.dataset.revokeUser, btn.dataset.revokeName || btn.dataset.revokeUser);
+    });
+
+    document.addEventListener('keydown', event => {
+        if (event.key === 'Escape') dongModalDoiMatKhauAdmin();
     });
 
     initAdminDB();

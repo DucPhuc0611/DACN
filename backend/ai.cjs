@@ -414,6 +414,23 @@ function buildOperationalSnapshot(state) {
         });
     }
 
+    // 9. Giám sát bất thường an ninh hệ thống (Brute-force / CSRF / Từ chối RBAC 403 trong 24h gần nhất)
+    const secLogs = Array.isArray(state.securityLogs) ? state.securityLogs : [];
+    const cutoffIso = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
+    const recentSec = secLogs.filter(e => String(e.ThoiGian || '') >= cutoffIso);
+    const failedLogins = recentSec.filter(e => e.SuKien === 'LOGIN_FAILED' || e.SuKien === 'RATE_LIMITED_429');
+    const intrusionEvents = recentSec.filter(e => e.SuKien === 'CSRF_BLOCKED' || e.SuKien === 'RBAC_DENIED_403' || e.SuKien === 'SENSITIVE_ASSET_DENIED');
+    if (failedLogins.length >= 3 || intrusionEvents.length >= 1) {
+        alerts.push({
+            id: 'MON-SECURITY',
+            category: 'An ninh hệ thống',
+            severity: (failedLogins.length >= 5 || intrusionEvents.length >= 2) ? 'high' : 'medium',
+            title: `Phát hiện ${failedLogins.length} lượt đăng nhập sai / khóa IP và ${intrusionEvents.length} truy cập bị chặn (24h)`,
+            detail: [...intrusionEvents, ...failedLogins].slice(0, 3).map(e => `[${e.SuKien}] IP ${e.Ip || '—'} · ${e.ChiTiet || e.DuongDan || ''}`).join('; '),
+            action: 'Mở mục An ninh & Phiên để kiểm tra IP bất thường, thu hồi phiên nghi ngờ và yêu cầu đổi mật khẩu nếu cần.'
+        });
+    }
+
     // Tính điểm sức khỏe vận hành
     const penalty = alerts.reduce((sum, a) => sum + (a.severity === 'high' ? 18 : a.severity === 'medium' ? 10 : 4), 0);
     const healthScore = Math.max(15, 100 - penalty);

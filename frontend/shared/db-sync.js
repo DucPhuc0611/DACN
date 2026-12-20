@@ -49,6 +49,51 @@
     let flushChain = Promise.resolve();
     let lastFlushPromise = Promise.resolve(null);
     let serverMode = false;
+    let csrfTokenCache = '';
+
+    function readCsrfCookie() {
+        try {
+            const pairs = String(document.cookie || '').split(';');
+            for (const pair of pairs) {
+                const idx = pair.indexOf('=');
+                if (idx <= 0) continue;
+                const name = pair.slice(0, idx).trim();
+                if (name === 'ssa_csrf') {
+                    return decodeURIComponent(pair.slice(idx + 1).trim());
+                }
+            }
+        } catch {}
+        return '';
+    }
+
+    function getCsrfToken() {
+        return readCsrfCookie() || csrfTokenCache;
+    }
+
+    if (typeof window.fetch === 'function') {
+        const rawFetch = window.fetch.bind(window);
+        window.fetch = function (input, init) {
+            try {
+                const urlStr = typeof input === 'string'
+                    ? input
+                    : (input instanceof URL ? input.href : (input && typeof input.url === 'string' ? input.url : ''));
+                const resolved = new URL(urlStr, window.location.origin);
+                const method = String((init && init.method) || (typeof Request !== 'undefined' && input instanceof Request ? input.method : 'GET')).toUpperCase();
+                if (resolved.origin === window.location.origin && resolved.pathname.startsWith('/api/') && !['GET', 'HEAD', 'OPTIONS'].includes(method)) {
+                    const token = getCsrfToken();
+                    if (token) {
+                        const baseHeaders = (init && init.headers) || (typeof Request !== 'undefined' && input instanceof Request ? input.headers : undefined);
+                        const headers = new Headers(baseHeaders);
+                        if (!headers.has('X-CSRF-Token')) {
+                            headers.set('X-CSRF-Token', token);
+                        }
+                        return rawFetch(input, { ...(init || {}), headers });
+                    }
+                }
+            } catch {}
+            return rawFetch(input, init);
+        };
+    }
 
     const channel = typeof BroadcastChannel === 'function'
         ? new BroadcastChannel('ssa-hotel-sync')
@@ -124,6 +169,9 @@
 
     function syncSessionFromServer(me) {
         if (!me || typeof me !== 'object') return;
+        if (typeof me.csrfToken === 'string' && me.csrfToken) {
+            csrfTokenCache = me.csrfToken;
+        }
         isHydrating = true;
         try {
             if (SCOPE === 'guest') {
@@ -327,6 +375,7 @@
     window.SSASync = {
         scope: SCOPE,
         get serverMode() { return serverMode; },
+        getCsrfToken,
         refresh: refreshFromServer,
         flush: flushNow,
         notifyAuthChange,

@@ -457,7 +457,7 @@ chuyenTab = function (tab) {
         return;
     }
     if (!currentStaff) return;
-    ['dashboard', 'rooms', 'bookings', 'technical', 'customers'].forEach(k => {
+    ['dashboard', 'rooms', 'bookings', 'technical', 'customers', 'security'].forEach(k => {
         document.getElementById('tab-' + k)?.classList.add('hidden');
         document.getElementById('btn-' + k)?.classList.remove('bg-gray-700', 'text-white');
     });

@@ -132,10 +132,40 @@ CREATE TABLE IF NOT EXISTS HeThongLuuTru (
 
 -- Bảng phiên đăng nhập bảo mật (HttpOnly Session Cookie lưu dạng băm SHA-256)
 CREATE TABLE IF NOT EXISTS PhienDangNhap (
-    TokenHash   TEXT PRIMARY KEY NOT NULL,
-    Scope       TEXT NOT NULL,
-    UserId      TEXT NOT NULL,
-    Role        TEXT NOT NULL DEFAULT '',
-    UserJson    TEXT NOT NULL,
-    ExpiresAt   INTEGER NOT NULL
+    TokenHash    TEXT PRIMARY KEY NOT NULL,
+    Scope        TEXT NOT NULL,
+    UserId       TEXT NOT NULL,
+    Role         TEXT NOT NULL DEFAULT '',
+    UserJson     TEXT NOT NULL,
+    ExpiresAt    INTEGER NOT NULL,
+    LastActiveAt INTEGER NOT NULL DEFAULT 0,
+    Ip           TEXT NOT NULL DEFAULT ''
 );
+
+-- Bảng nhật ký an ninh hệ thống (phát hiện brute-force, chặn CSRF, từ chối RBAC, đổi mật khẩu)
+CREATE TABLE IF NOT EXISTS NhatKyBaoMat (
+    Id        INTEGER PRIMARY KEY AUTOINCREMENT,
+    ThoiGian  TEXT NOT NULL,
+    SuKien    TEXT NOT NULL,
+    MucDo     TEXT NOT NULL DEFAULT 'info',
+    Ip        TEXT NOT NULL DEFAULT '',
+    Scope     TEXT NOT NULL DEFAULT '',
+    UserId    TEXT NOT NULL DEFAULT '',
+    Role      TEXT NOT NULL DEFAULT '',
+    DuongDan  TEXT NOT NULL DEFAULT '',
+    TrangThai INTEGER NOT NULL DEFAULT 200,
+    ChiTiet   TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS idx_nhatky_baomat_thoigian ON NhatKyBaoMat (ThoiGian DESC);
+
+CREATE TABLE IF NOT EXISTS MaDatLaiMatKhau (
+    TokenHash TEXT PRIMARY KEY,
+    Scope TEXT NOT NULL,
+    UserId TEXT NOT NULL,
+    IssuedBy TEXT NOT NULL DEFAULT '',
+    ExpiresAt INTEGER NOT NULL,
+    UsedAt INTEGER NOT NULL DEFAULT 0,
+    CreatedAt TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_reset_token_user ON MaDatLaiMatKhau (Scope, UserId);

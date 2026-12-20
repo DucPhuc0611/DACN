@@ -373,6 +373,9 @@ function openDB() {
     db = new DatabaseSync(DB_FILE);
     db.exec('PRAGMA journal_mode = WAL; PRAGMA foreign_keys = OFF;');
     db.exec(fs.readFileSync(SCHEMA_FILE, 'utf8'));
+    // Nâng cấp tương thích cột mới cho bảng PhienDangNhap trên file SQLite cũ
+    try { db.exec('ALTER TABLE PhienDangNhap ADD COLUMN LastActiveAt INTEGER NOT NULL DEFAULT 0;'); } catch {}
+    try { db.exec("ALTER TABLE PhienDangNhap ADD COLUMN Ip TEXT NOT NULL DEFAULT '';"); } catch {}
     const count = db.prepare('SELECT COUNT(*) AS c FROM HeThongLuuTru').get().c;
     if (!count) {
         resetToSeed();
@@ -392,16 +395,17 @@ function purgeExpiredSessions() {
     } catch {}
 }
 
-function createSession(scope, safeUser) {
+function createSession(scope, safeUser, ip = '') {
     openDB();
     purgeExpiredSessions();
     const token = sec.generateSessionToken();
     const tokenHash = sec.hashSessionToken(token);
     const userId = String(safeUser.MaNV || safeUser.MaKH || '');
     const role = String(safeUser.ChucDanh || 'guest');
-    const expiresAt = Date.now() + sec.SESSION_TTL_MS;
-    db.prepare('INSERT OR REPLACE INTO PhienDangNhap (TokenHash, Scope, UserId, Role, UserJson, ExpiresAt) VALUES (?, ?, ?, ?, ?, ?)')
-        .run(tokenHash, scope, userId, role, JSON.stringify(safeUser), expiresAt);
+    const nowMs = Date.now();
+    const expiresAt = nowMs + sec.SESSION_TTL_MS;
+    db.prepare('INSERT OR REPLACE INTO PhienDangNhap (TokenHash, Scope, UserId, Role, UserJson, ExpiresAt, LastActiveAt, Ip) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
+        .run(tokenHash, scope, userId, role, JSON.stringify(safeUser), expiresAt, nowMs, String(ip || '').slice(0, 64));
     return token;
 }
 
@@ -409,19 +413,32 @@ function getSession(token, expectedScope) {
     if (!token) return null;
     openDB();
     const tokenHash = sec.hashSessionToken(token);
-    const row = db.prepare('SELECT Scope, UserId, Role, UserJson, ExpiresAt FROM PhienDangNhap WHERE TokenHash = ?').get(tokenHash);
+    const row = db.prepare('SELECT Scope, UserId, Role, UserJson, ExpiresAt, LastActiveAt, Ip FROM PhienDangNhap WHERE TokenHash = ?').get(tokenHash);
     if (!row) return null;
-    if (Number(row.ExpiresAt || 0) <= Date.now() || (expectedScope && row.Scope !== expectedScope)) {
-        if (Number(row.ExpiresAt || 0) <= Date.now()) {
+    const nowMs = Date.now();
+    const idleLimit = row.Scope === 'admin' ? sec.STAFF_IDLE_TTL_MS : sec.GUEST_IDLE_TTL_MS;
+    const lastActive = Number(row.LastActiveAt || 0);
+    const isIdleExpired = lastActive > 0 && (nowMs - lastActive) > idleLimit;
+    if (Number(row.ExpiresAt || 0) <= nowMs || isIdleExpired || (expectedScope && row.Scope !== expectedScope)) {
+        if (Number(row.ExpiresAt || 0) <= nowMs || isIdleExpired) {
             db.prepare('DELETE FROM PhienDangNhap WHERE TokenHash = ?').run(tokenHash);
         }
         return null;
+    }
+    // Cập nhật mốc hoạt động trượt (tối đa mỗi 60 giây để không gây áp lực ghi SQLite)
+    if (!lastActive || (nowMs - lastActive) > 60000) {
+        try {
+            db.prepare('UPDATE PhienDangNhap SET LastActiveAt = ? WHERE TokenHash = ?').run(nowMs, tokenHash);
+        } catch {}
     }
     try {
         return {
             scope: row.Scope,
             userId: row.UserId,
             role: row.Role,
+            ip: row.Ip || '',
+            expiresAt: Number(row.ExpiresAt || 0),
+            lastActiveAt: lastActive || nowMs,
             user: JSON.parse(row.UserJson)
         };
     } catch {
@@ -435,14 +452,108 @@ function deleteSession(token) {
     db.prepare('DELETE FROM PhienDangNhap WHERE TokenHash = ?').run(sec.hashSessionToken(token));
 }
 
+function deleteUserSessions(scope, userId, exceptToken = '') {
+    if (!scope || !userId) return 0;
+    openDB();
+    if (exceptToken) {
+        const keepHash = sec.hashSessionToken(exceptToken);
+        const info = db.prepare('DELETE FROM PhienDangNhap WHERE Scope = ? AND UserId = ? AND TokenHash <> ?')
+            .run(scope, String(userId), keepHash);
+        return Number(info?.changes || 0);
+    }
+    const info = db.prepare('DELETE FROM PhienDangNhap WHERE Scope = ? AND UserId = ?')
+        .run(scope, String(userId));
+    return Number(info?.changes || 0);
+}
+
+function listActiveSessions() {
+    openDB();
+    purgeExpiredSessions();
+    const nowMs = Date.now();
+    const rows = db.prepare('SELECT TokenHash, Scope, UserId, Role, UserJson, ExpiresAt, LastActiveAt, Ip FROM PhienDangNhap WHERE ExpiresAt > ? ORDER BY LastActiveAt DESC').all(nowMs);
+    return rows.map(r => {
+        let hoTen = r.UserId;
+        try {
+            const u = JSON.parse(r.UserJson);
+            hoTen = u.HoTen || u.username || r.UserId;
+        } catch {}
+        return {
+            sessionId: String(r.TokenHash || '').slice(0, 10),
+            scope: r.Scope,
+            userId: r.UserId,
+            role: r.Role,
+            name: hoTen,
+            ip: r.Ip || '—',
+            lastActiveAt: Number(r.LastActiveAt || 0),
+            expiresAt: Number(r.ExpiresAt || 0)
+        };
+    });
+}
+
+function recordSecurityEvent({ event, severity = 'info', ip = '', scope = '', userId = '', role = '', path: reqPath = '', status = 200, detail = '' }) {
+    try {
+        openDB();
+        const now = new Date().toISOString();
+        db.prepare('INSERT INTO NhatKyBaoMat (ThoiGian, SuKien, MucDo, Ip, Scope, UserId, Role, DuongDan, TrangThai, ChiTiet) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
+            .run(
+                now,
+                String(event || 'UNKNOWN').slice(0, 60),
+                String(severity || 'info').slice(0, 16),
+                String(ip || '').slice(0, 64),
+                String(scope || '').slice(0, 16),
+                String(userId || '').slice(0, 40),
+                String(role || '').slice(0, 32),
+                String(reqPath || '').slice(0, 120),
+                Number(status || 200),
+                String(detail || '').slice(0, 400)
+            );
+        // Giữ tối đa 2000 bản ghi gần nhất
+        db.prepare('DELETE FROM NhatKyBaoMat WHERE Id NOT IN (SELECT Id FROM NhatKyBaoMat ORDER BY Id DESC LIMIT 2000)').run();
+    } catch {}
+}
+
+function getSecurityAuditLogs(limit = 100) {
+    openDB();
+    const safeLimit = Math.max(1, Math.min(300, Number(limit || 100)));
+    return db.prepare('SELECT Id, ThoiGian, SuKien, MucDo, Ip, Scope, UserId, Role, DuongDan, TrangThai, ChiTiet FROM NhatKyBaoMat ORDER BY Id DESC LIMIT ?').all(safeLimit);
+}
+
 function authenticateCustomer(username, password) {
     openDB();
     const cleanUser = String(username || '').trim().toLowerCase();
     const customers = parseKey('KhachHang', []);
-    if (!cleanUser || !Array.isArray(customers)) return null;
+    if (!cleanUser || !Array.isArray(customers)) {
+        sec.verifyPassword(password, sec.DUMMY_SCRYPT_HASH);
+        return null;
+    }
     const found = customers.find(c => String(c.username || '').toLowerCase() === cleanUser);
-    if (!found || !sec.verifyPassword(password, found.password)) return null;
+    const ok = sec.verifyPassword(password, found ? found.password : sec.DUMMY_SCRYPT_HASH);
+    if (!found || !ok) return null;
     return sec.stripCustomerSecrets(found);
+}
+
+function changeCustomerPassword(userId, currentPassword, newPassword) {
+    openDB();
+    const check = sec.validateStrongPassword(newPassword, { requireComplexity: true });
+    if (!check.ok) throw badRequestError(check.error);
+    if (String(currentPassword || '') === String(newPassword || '')) {
+        throw badRequestError('Mật khẩu mới phải khác mật khẩu hiện tại.');
+    }
+    const customers = parseKey('KhachHang', []);
+    const idx = customers.findIndex(c => c.MaKH === userId);
+    if (idx < 0) throw badRequestError('Không tìm thấy tài khoản khách hàng.');
+    if (!sec.verifyPassword(currentPassword, customers[idx].password)) {
+        const err = new Error('Mật khẩu hiện tại không chính xác.');
+        err.statusCode = 401;
+        throw err;
+    }
+    customers[idx].password = sec.hashPassword(newPassword);
+    const now = new Date().toISOString();
+    db.prepare('INSERT OR REPLACE INTO HeThongLuuTru (Khoa, GiaTriJson, CapNhatLuc) VALUES (?, ?, ?)')
+        .run('KhachHang', JSON.stringify(customers), now);
+    syncRelationalTables();
+    stateVersion += 1;
+    return sec.stripCustomerSecrets(customers[idx]);
 }
 
 function registerCustomer(payload) {
@@ -453,17 +564,17 @@ function registerCustomer(payload) {
     const username = String(payload?.username || '').trim().toLowerCase();
     const password = String(payload?.password || '');
 
-    if (!HoTen || !SDT) throw new Error('Vui lòng nhập đầy đủ họ tên và số điện thoại.');
+    if (!HoTen || !SDT) throw badRequestError('Vui lòng nhập đầy đủ họ tên và số điện thoại.');
     if (!/^[a-zA-Z0-9_]{3,20}$/.test(username)) {
-        throw new Error('Tên đăng nhập chỉ dùng chữ, số, dấu gạch dưới và dài 3–20 ký tự.');
+        throw badRequestError('Tên đăng nhập chỉ dùng chữ, số, dấu gạch dưới và dài 3–20 ký tự.');
     }
     if (password.length < 6 || password.length > 100) {
-        throw new Error('Mật khẩu phải từ 6 đến 100 ký tự.');
+        throw badRequestError('Mật khẩu phải từ 6 đến 100 ký tự.');
     }
 
     const customers = parseKey('KhachHang', []);
     if (customers.some(c => String(c.username || '').toLowerCase() === username)) {
-        throw new Error('Tên đăng nhập này đã tồn tại. Vui lòng chọn tên khác.');
+        throw badRequestError('Tên đăng nhập này đã tồn tại. Vui lòng chọn tên khác.');
     }
     const maxNum = customers.reduce((m, c) => {
         const hit = String(c.MaKH || '').match(/^KH(\d+)$/);
@@ -486,17 +597,273 @@ function registerCustomer(payload) {
     return sec.stripCustomerSecrets(newCustomer);
 }
 
-function authenticateStaff(username, password) {
+function authenticateStaffWith2fa(username, password, totpCode = '') {
     openDB();
     const cleanUser = String(username || '').trim().toLowerCase();
     const staffList = parseKey('NhanVien', []);
-    if (!cleanUser || !Array.isArray(staffList)) return null;
-    const found = staffList.find(s =>
+    if (!cleanUser || !Array.isArray(staffList)) {
+        sec.verifyPassword(password, sec.DUMMY_SCRYPT_HASH);
+        return { ok: false, requireTotp: false, staff: null, error: 'Sai tên đăng nhập hoặc mật khẩu nhân viên.' };
+    }
+    const idx = staffList.findIndex(s =>
         String(s.ChucDanh || '').toLowerCase() === cleanUser ||
         String(s.MaNV || '').toLowerCase() === cleanUser
     );
-    if (!found || !sec.verifyPassword(password, found.pass)) return null;
-    return sec.stripStaffSecrets(found);
+    const found = idx >= 0 ? staffList[idx] : null;
+    const ok = sec.verifyPassword(password, found ? found.pass : sec.DUMMY_SCRYPT_HASH);
+    if (!found || !ok) {
+        return { ok: false, requireTotp: false, staff: null, error: 'Sai tên đăng nhập hoặc mật khẩu nhân viên.' };
+    }
+    if (found.totpEnabled && found.totpSecret) {
+        const cleanOtp = String(totpCode || '').replace(/[\s-]+/g, '');
+        if (!cleanOtp) {
+            return {
+                ok: false,
+                requireTotp: true,
+                staffId: found.MaNV,
+                error: 'Tài khoản này đã bật 2FA. Vui lòng nhập mã OTP 6 chữ số từ ứng dụng Authenticator.'
+            };
+        }
+        const verified = sec.verifyTotpCode(found.totpSecret, cleanOtp, { window: 1 });
+        if (!verified.valid || (typeof found.totpLastStep === 'number' && found.totpLastStep === verified.step)) {
+            return {
+                ok: false,
+                requireTotp: true,
+                staffId: found.MaNV,
+                error: 'Mã OTP 2FA không chính xác hoặc đã được sử dụng.'
+            };
+        }
+        staffList[idx].totpLastStep = verified.step;
+        const now = new Date().toISOString();
+        db.prepare('INSERT OR REPLACE INTO HeThongLuuTru (Khoa, GiaTriJson, CapNhatLuc) VALUES (?, ?, ?)')
+            .run('NhanVien', JSON.stringify(staffList), now);
+    }
+    return { ok: true, requireTotp: false, staff: sec.stripStaffSecrets(found) };
+}
+
+function getStaffTotpStatus(userId) {
+    openDB();
+    const staffList = parseKey('NhanVien', []);
+    const found = staffList.find(s => s.MaNV === userId);
+    if (!found) return { enabled: false, pending: false };
+    return {
+        enabled: Boolean(found.totpEnabled && found.totpSecret),
+        pending: Boolean(found.totpPendingSecret)
+    };
+}
+
+function beginStaffTotpSetup(userId) {
+    openDB();
+    const staffList = parseKey('NhanVien', []);
+    const idx = staffList.findIndex(s => s.MaNV === userId);
+    if (idx < 0) throw badRequestError('Không tìm thấy tài khoản nhân viên.');
+    const secret = sec.generateTotpSecret();
+    staffList[idx].totpPendingSecret = secret;
+    const now = new Date().toISOString();
+    db.prepare('INSERT OR REPLACE INTO HeThongLuuTru (Khoa, GiaTriJson, CapNhatLuc) VALUES (?, ?, ?)')
+        .run('NhanVien', JSON.stringify(staffList), now);
+    const accountName = `${staffList[idx].ChucDanh || staffList[idx].MaNV}@ssahotel.id.vn`;
+    return {
+        secret,
+        accountName,
+        otpauthUrl: sec.buildOtpAuthUri({ secret, accountName })
+    };
+}
+
+function confirmStaffTotpSetup(userId, totpCode) {
+    openDB();
+    const staffList = parseKey('NhanVien', []);
+    const idx = staffList.findIndex(s => s.MaNV === userId);
+    if (idx < 0) throw badRequestError('Không tìm thấy tài khoản nhân viên.');
+    const pending = staffList[idx].totpPendingSecret;
+    if (!pending) throw badRequestError('Chưa khởi tạo bí mật 2FA. Hãy bấm "Tạo mã bí mật 2FA" trước.');
+    const check = sec.verifyTotpCode(pending, totpCode, { window: 1 });
+    if (!check.valid) throw badRequestError('Mã OTP 6 chữ số không khớp với khóa bí mật vừa tạo.');
+    staffList[idx].totpSecret = pending;
+    staffList[idx].totpEnabled = true;
+    staffList[idx].totpLastStep = check.step;
+    delete staffList[idx].totpPendingSecret;
+    const now = new Date().toISOString();
+    db.prepare('INSERT OR REPLACE INTO HeThongLuuTru (Khoa, GiaTriJson, CapNhatLuc) VALUES (?, ?, ?)')
+        .run('NhanVien', JSON.stringify(staffList), now);
+    stateVersion += 1;
+    return { enabled: true, staff: sec.stripStaffSecrets(staffList[idx]) };
+}
+
+function disableStaffTotp(userId, currentPassword, totpCode = '') {
+    openDB();
+    const staffList = parseKey('NhanVien', []);
+    const idx = staffList.findIndex(s => s.MaNV === userId);
+    if (idx < 0) throw badRequestError('Không tìm thấy tài khoản nhân viên.');
+    if (!sec.verifyPassword(currentPassword, staffList[idx].pass)) {
+        const err = new Error('Mật khẩu hiện tại không chính xác.');
+        err.statusCode = 401;
+        throw err;
+    }
+    if (staffList[idx].totpEnabled && staffList[idx].totpSecret) {
+        const check = sec.verifyTotpCode(staffList[idx].totpSecret, totpCode, { window: 1 });
+        if (!check.valid) throw badRequestError('Cần nhập đúng mã OTP 6 số hiện tại để tắt 2FA.');
+    }
+    staffList[idx].totpEnabled = false;
+    delete staffList[idx].totpSecret;
+    delete staffList[idx].totpPendingSecret;
+    delete staffList[idx].totpLastStep;
+    const now = new Date().toISOString();
+    db.prepare('INSERT OR REPLACE INTO HeThongLuuTru (Khoa, GiaTriJson, CapNhatLuc) VALUES (?, ?, ?)')
+        .run('NhanVien', JSON.stringify(staffList), now);
+    stateVersion += 1;
+    return { enabled: false, staff: sec.stripStaffSecrets(staffList[idx]) };
+}
+
+function createPasswordResetToken(scope, identifier, issuedBy = '') {
+    openDB();
+    const cleanScope = scope === 'admin' ? 'admin' : scope === 'guest' ? 'guest' : '';
+    const key = String(identifier || '').trim().toLowerCase();
+    if (!cleanScope || !key) throw badRequestError('Thiếu phân hệ hoặc tên tài khoản cần đặt lại mật khẩu.');
+
+    let userId = '';
+    let accountName = '';
+    let displayName = '';
+    if (cleanScope === 'guest') {
+        const customers = parseKey('KhachHang', []);
+        const found = customers.find(c =>
+            String(c.username || '').toLowerCase() === key ||
+            String(c.MaKH || '').toLowerCase() === key
+        );
+        if (!found) throw badRequestError('Không tìm thấy tài khoản khách hàng tương ứng.');
+        userId = found.MaKH;
+        accountName = found.username || found.MaKH;
+        displayName = found.HoTen || accountName;
+    } else {
+        const staffList = parseKey('NhanVien', []);
+        const found = staffList.find(s =>
+            String(s.ChucDanh || '').toLowerCase() === key ||
+            String(s.MaNV || '').toLowerCase() === key
+        );
+        if (!found) throw badRequestError('Không tìm thấy tài khoản nhân viên tương ứng.');
+        userId = found.MaNV;
+        accountName = found.ChucDanh || found.MaNV;
+        displayName = found.HoTen || accountName;
+    }
+
+    const nowMs = Date.now();
+    // Hủy các mã cũ chưa dùng của cùng tài khoản + dọn mã hết hạn
+    db.prepare('DELETE FROM MaDatLaiMatKhau WHERE ExpiresAt <= ? OR (Scope = ? AND UserId = ? AND UsedAt = 0)')
+        .run(nowMs, cleanScope, userId);
+
+    const rawToken = sec.generateResetToken();
+    const tokenHash = sec.hashSessionToken(rawToken);
+    const expiresAt = nowMs + sec.RESET_TOKEN_TTL_MS;
+    const createdAt = new Date(nowMs).toISOString();
+    db.prepare('INSERT INTO MaDatLaiMatKhau (TokenHash, Scope, UserId, IssuedBy, ExpiresAt, UsedAt, CreatedAt) VALUES (?, ?, ?, ?, ?, 0, ?)')
+        .run(tokenHash, cleanScope, userId, String(issuedBy || '').slice(0, 40), expiresAt, createdAt);
+
+    return {
+        token: rawToken,
+        scope: cleanScope,
+        userId,
+        accountName,
+        displayName,
+        expiresAt
+    };
+}
+
+function consumePasswordResetToken(scope, identifier, rawToken, newPassword) {
+    openDB();
+    const cleanScope = scope === 'admin' ? 'admin' : scope === 'guest' ? 'guest' : '';
+    const key = String(identifier || '').trim().toLowerCase();
+    const trimmedToken = String(rawToken || '').trim();
+    if (!cleanScope || !key || !trimmedToken) {
+        throw badRequestError('Vui lòng nhập đầy đủ tên tài khoản, mã đặt lại mật khẩu và mật khẩu mới.');
+    }
+    const checkPw = sec.validateStrongPassword(newPassword, { requireComplexity: true });
+    if (!checkPw.ok) throw badRequestError(checkPw.error);
+
+    let targetId = '';
+    if (cleanScope === 'guest') {
+        const customers = parseKey('KhachHang', []);
+        const found = customers.find(c =>
+            String(c.username || '').toLowerCase() === key ||
+            String(c.MaKH || '').toLowerCase() === key
+        );
+        targetId = found ? found.MaKH : '';
+    } else {
+        const staffList = parseKey('NhanVien', []);
+        const found = staffList.find(s =>
+            String(s.ChucDanh || '').toLowerCase() === key ||
+            String(s.MaNV || '').toLowerCase() === key
+        );
+        targetId = found ? found.MaNV : '';
+    }
+
+    const tokenHash = sec.hashSessionToken(trimmedToken);
+    const row = db.prepare('SELECT TokenHash, Scope, UserId, ExpiresAt, UsedAt FROM MaDatLaiMatKhau WHERE TokenHash = ?').get(tokenHash);
+    const nowMs = Date.now();
+    if (!row || !targetId || row.Scope !== cleanScope || row.UserId !== targetId || Number(row.UsedAt || 0) !== 0 || Number(row.ExpiresAt || 0) <= nowMs) {
+        const err = new Error('Mã đặt lại mật khẩu không hợp lệ, đã hết hạn hoặc đã được sử dụng.');
+        err.statusCode = 400;
+        throw err;
+    }
+
+    // Khóa nguyên tử chống dùng lặp cùng 1 token
+    const mark = db.prepare('UPDATE MaDatLaiMatKhau SET UsedAt = ? WHERE TokenHash = ? AND UsedAt = 0').run(nowMs, tokenHash);
+    if (Number(mark?.changes || 0) !== 1) {
+        throw badRequestError('Mã đặt lại mật khẩu đã được sử dụng.');
+    }
+
+    const nowIso = new Date(nowMs).toISOString();
+    let safeResult = null;
+    if (cleanScope === 'guest') {
+        const customers = parseKey('KhachHang', []);
+        const idx = customers.findIndex(c => c.MaKH === targetId);
+        if (idx < 0) throw badRequestError('Không tìm thấy tài khoản khách hàng.');
+        customers[idx].password = sec.hashPassword(newPassword);
+        db.prepare('INSERT OR REPLACE INTO HeThongLuuTru (Khoa, GiaTriJson, CapNhatLuc) VALUES (?, ?, ?)')
+            .run('KhachHang', JSON.stringify(customers), nowIso);
+        safeResult = sec.stripCustomerSecrets(customers[idx]);
+    } else {
+        const staffList = parseKey('NhanVien', []);
+        const idx = staffList.findIndex(s => s.MaNV === targetId);
+        if (idx < 0) throw badRequestError('Không tìm thấy tài khoản nhân viên.');
+        staffList[idx].pass = sec.hashPassword(newPassword);
+        db.prepare('INSERT OR REPLACE INTO HeThongLuuTru (Khoa, GiaTriJson, CapNhatLuc) VALUES (?, ?, ?)')
+            .run('NhanVien', JSON.stringify(staffList), nowIso);
+        safeResult = sec.stripStaffSecrets(staffList[idx]);
+    }
+
+    deleteUserSessions(cleanScope, targetId);
+    syncRelationalTables();
+    stateVersion += 1;
+    return safeResult;
+}
+
+function authenticateStaff(username, password) {
+    const res = authenticateStaffWith2fa(username, password, '');
+    return res.ok ? res.staff : null;
+}
+
+function changeStaffPassword(userId, currentPassword, newPassword) {
+    openDB();
+    const check = sec.validateStrongPassword(newPassword, { requireComplexity: true });
+    if (!check.ok) throw badRequestError(check.error);
+    if (String(currentPassword || '') === String(newPassword || '')) {
+        throw badRequestError('Mật khẩu mới phải khác mật khẩu hiện tại.');
+    }
+    const staffList = parseKey('NhanVien', []);
+    const idx = staffList.findIndex(s => s.MaNV === userId);
+    if (idx < 0) throw badRequestError('Không tìm thấy tài khoản nhân viên.');
+    if (!sec.verifyPassword(currentPassword, staffList[idx].pass)) {
+        const err = new Error('Mật khẩu hiện tại không chính xác.');
+        err.statusCode = 401;
+        throw err;
+    }
+    staffList[idx].pass = sec.hashPassword(newPassword);
+    const now = new Date().toISOString();
+    db.prepare('INSERT OR REPLACE INTO HeThongLuuTru (Khoa, GiaTriJson, CapNhatLuc) VALUES (?, ?, ?)')
+        .run('NhanVien', JSON.stringify(staffList), now);
+    syncRelationalTables();
+    stateVersion += 1;
+    return sec.stripStaffSecrets(staffList[idx]);
 }
 
 function getScopedStorage(scope, session) {
@@ -725,7 +1092,14 @@ function updateScopedStorage(updates, scope, session) {
                 const merged = incoming.map(s => {
                     const prev = existingMap.get(s.MaNV);
                     const rawPass = s.pass ? sec.hashPassword(s.pass) : (prev ? prev.pass : sec.hashPassword('123'));
-                    return { ...s, pass: rawPass };
+                    const out = { ...s, pass: rawPass };
+                    if (prev) {
+                        if (prev.totpSecret) out.totpSecret = prev.totpSecret;
+                        if (prev.totpPendingSecret) out.totpPendingSecret = prev.totpPendingSecret;
+                        if (typeof prev.totpEnabled === 'boolean') out.totpEnabled = prev.totpEnabled;
+                        if (typeof prev.totpLastStep === 'number') out.totpLastStep = prev.totpLastStep;
+                    }
+                    return out;
                 });
                 upsert.run('NhanVien', JSON.stringify(merged), now);
                 adminMutated = true;
@@ -1408,8 +1782,21 @@ module.exports = {
     createSession,
     getSession,
     deleteSession,
+    deleteUserSessions,
+    listActiveSessions,
+    recordSecurityEvent,
+    getSecurityAuditLogs,
     authenticateCustomer,
     registerCustomer,
+    changeCustomerPassword,
     authenticateStaff,
+    authenticateStaffWith2fa,
+    getStaffTotpStatus,
+    beginStaffTotpSetup,
+    confirmStaffTotpSetup,
+    disableStaffTotp,
+    changeStaffPassword,
+    createPasswordResetToken,
+    consumePasswordResetToken,
     getVersion: () => stateVersion
 };
