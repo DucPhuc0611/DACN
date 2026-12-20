@@ -786,6 +786,9 @@ function moModal(id) {
     if (id === 'profile-modal') taiDuLieuProfile();
     if (id === 'login-modal') document.getElementById('login-error')?.classList.add('hidden');
     if (id === 'register-modal') document.getElementById('register-error')?.classList.add('hidden');
+    if (id === 'forgot-password-modal') {
+        document.getElementById('forgot-msg')?.classList.add('hidden');
+    }
 
     modal.classList.remove('hidden');
 }
@@ -801,6 +804,20 @@ function moDangKyTuDangNhap() {
 
 function moDangNhapTuDangKy() {
     dongModal('register-modal');
+    moModal('login-modal');
+}
+
+function moQuenMatKhauTuDangNhap() {
+    const curUser = document.getElementById('login-username')?.value.trim() || '';
+    dongModal('login-modal');
+    moModal('forgot-password-modal');
+    const idInput = document.getElementById('forgot-identifier');
+    if (idInput && !idInput.value && curUser) idInput.value = curUser;
+    idInput?.focus();
+}
+
+function moDangNhapTuQuenMatKhau() {
+    dongModal('forgot-password-modal');
     moModal('login-modal');
 }
 
@@ -1044,53 +1061,126 @@ async function xuLyDangXuatTatCaKhach() {
     hienThongBao('Đã thu hồi toàn bộ phiên đăng nhập trên mọi thiết bị.');
 }
 
-function chuyenCheDoDatLaiMatKhauKhach() {
-    const form = document.getElementById('guest-reset-form');
-    if (!form) return;
-    form.classList.toggle('hidden');
-    document.getElementById('guest-reset-msg')?.classList.add('hidden');
+let forgotOtpTimer = null;
+function hienThongBaoQuenMatKhau(message, isError = false) {
+    const el = document.getElementById('forgot-msg');
+    if (!el) return;
+    el.innerText = message;
+    el.classList.remove('hidden', 'text-red-600', 'text-[#1d6342]');
+    el.classList.add(isError ? 'text-red-600' : 'text-[#1d6342]');
 }
 
-async function xuLyDatLaiMatKhauKhachBangMa(e) {
+function batDemNguocLayMaOtp(seconds = 45) {
+    const btn = document.getElementById('btn-send-forgot-otp');
+    if (!btn) return;
+    clearInterval(forgotOtpTimer);
+    let left = seconds;
+    btn.disabled = true;
+    btn.innerText = `Gửi lại (${left}s)`;
+    forgotOtpTimer = setInterval(() => {
+        left -= 1;
+        if (left <= 0) {
+            clearInterval(forgotOtpTimer);
+            btn.disabled = false;
+            btn.innerText = 'Lấy mã';
+        } else {
+            btn.innerText = `Gửi lại (${left}s)`;
+        }
+    }, 1000);
+}
+
+async function guiMaOtpQuenMatKhau() {
+    const identifier = document.getElementById('forgot-identifier')?.value.trim() || '';
+    const notice = document.getElementById('forgot-otp-notice');
+    const btn = document.getElementById('btn-send-forgot-otp');
+    document.getElementById('forgot-msg')?.classList.add('hidden');
+
+    if (!identifier) {
+        hienThongBaoQuenMatKhau('Vui lòng nhập email hoặc tên đăng nhập trước khi lấy mã.', true);
+        return;
+    }
+    if (!window.SSASync?.serverMode) {
+        hienThongBaoQuenMatKhau('Tính năng gửi mã qua email yêu cầu kết nối máy chủ bảo mật.', true);
+        return;
+    }
+
+    if (btn) {
+        btn.disabled = true;
+        btn.innerText = 'Đang gửi...';
+    }
+    try {
+        const res = await fetch('/api/auth/customer/forgot-password/request', {
+            method: 'POST',
+            credentials: 'same-origin',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ identifier })
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) {
+            if (notice) notice.classList.add('hidden');
+            hienThongBaoQuenMatKhau(data.error || 'Không thể gửi mã xác thực.', true);
+            if (btn) {
+                btn.disabled = false;
+                btn.innerText = 'Lấy mã';
+            }
+            return;
+        }
+        if (notice) {
+            notice.innerHTML = data.demoOtp
+                ? `<p class="font-semibold text-[#1d6342]">${escapeHTML(data.message)}</p><p>Mã xác thực 6 số: <strong class="font-mono text-base tracking-[0.2em] text-[#1f332b] select-all">${escapeHTML(data.demoOtp)}</strong></p>`
+                : `<p class="font-semibold text-[#1d6342]">${escapeHTML(data.message)}</p><p class="text-gray-500">Vui lòng kiểm tra hộp thư đến (hoặc mục Thư rác / Spam) để lấy mã 6 chữ số.</p>`;
+            notice.classList.remove('hidden');
+        }
+        document.getElementById('forgot-otp')?.focus();
+        batDemNguocLayMaOtp(45);
+    } catch {
+        hienThongBaoQuenMatKhau('Không thể kết nối máy chủ để gửi mã xác thực.', true);
+        if (btn) {
+            btn.disabled = false;
+            btn.innerText = 'Lấy mã';
+        }
+    }
+}
+
+async function xuLyDatLaiMatKhauBangEmailOtp(e) {
     e.preventDefault();
-    const identifier = document.getElementById('guest-reset-user')?.value.trim() || '';
-    const token = document.getElementById('guest-reset-token')?.value.trim() || '';
-    const newPassword = document.getElementById('guest-reset-pass')?.value || '';
-    const confirmPassword = document.getElementById('guest-reset-confirm')?.value || '';
-    const msgEl = document.getElementById('guest-reset-msg');
-    const showMsg = (txt, isErr) => {
-        if (!msgEl) return;
-        msgEl.innerText = txt;
-        msgEl.classList.remove('hidden', 'text-red-600', 'text-[#1d6342]');
-        msgEl.classList.add(isErr ? 'text-red-600' : 'text-[#1d6342]');
-    };
+    const identifier = document.getElementById('forgot-identifier')?.value.trim() || '';
+    const otp = document.getElementById('forgot-otp')?.value.trim() || '';
+    const newPassword = document.getElementById('forgot-new-pass')?.value || '';
+    const confirmPassword = document.getElementById('forgot-confirm-pass')?.value || '';
+
+    if (!/^\d{6}$/.test(otp)) {
+        hienThongBaoQuenMatKhau('Vui lòng nhập đúng mã xác thực gồm 6 chữ số.', true);
+        return;
+    }
     if (newPassword.length < 6 || !/[A-Za-z]/.test(newPassword) || !/\d/.test(newPassword)) {
-        showMsg('Mật khẩu mới phải tối thiểu 6 ký tự, gồm cả chữ cái và chữ số.', true);
+        hienThongBaoQuenMatKhau('Mật khẩu mới phải tối thiểu 6 ký tự, gồm cả chữ cái và chữ số.', true);
         return;
     }
     if (newPassword !== confirmPassword) {
-        showMsg('Mật khẩu nhập lại chưa khớp.', true);
+        hienThongBaoQuenMatKhau('Mật khẩu nhập lại chưa khớp.', true);
         return;
     }
     const btn = e.submitter || e.target?.querySelector('button[type=submit]');
     if (btn) btn.disabled = true;
     try {
-        const res = await fetch('/api/auth/password-reset/confirm', {
+        const res = await fetch('/api/auth/customer/forgot-password/reset', {
             method: 'POST',
             credentials: 'same-origin',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ scope: 'guest', identifier, token, newPassword })
+            body: JSON.stringify({ identifier, otp, newPassword })
         });
         const data = await res.json().catch(() => ({}));
         if (!res.ok) {
-            showMsg(data.error || 'Không thể đặt lại mật khẩu.', true);
+            hienThongBaoQuenMatKhau(data.error || 'Không thể đặt lại mật khẩu.', true);
             return;
         }
         e.target.reset();
-        showMsg(data.message || 'Đặt lại mật khẩu thành công. Bạn có thể đăng nhập ngay bên trên.', false);
+        document.getElementById('forgot-otp-notice')?.classList.add('hidden');
+        hienThongBaoQuenMatKhau(data.message || 'Đặt lại mật khẩu thành công. Bạn có thể đăng nhập ngay bây giờ.', false);
         hienThongBao('Đặt lại mật khẩu thành công.');
     } catch {
-        showMsg('Không thể kết nối máy chủ.', true);
+        hienThongBaoQuenMatKhau('Không thể kết nối máy chủ.', true);
     } finally {
         if (btn) btn.disabled = false;
     }
@@ -1274,11 +1364,31 @@ function ganSuKienForm() {
     // Đóng modal khi bấm phím ESC hoặc click ra ngoài vùng hộp thoại
     document.addEventListener('keydown', e => {
         if (e.key !== 'Escape') return;
-        ['login-modal', 'register-modal', 'profile-modal', 'room-detail-modal', 'booking-modal'].forEach(dongModal);
+        ['login-modal', 'register-modal', 'forgot-password-modal', 'profile-modal', 'room-detail-modal', 'booking-modal'].forEach(dongModal);
     });
-    ['login-modal', 'register-modal', 'profile-modal', 'room-detail-modal'].forEach(id => {
+    ['login-modal', 'register-modal', 'forgot-password-modal', 'profile-modal', 'room-detail-modal'].forEach(id => {
         const el = document.getElementById(id);
         el?.addEventListener('click', e => { if (e.target === el) dongModal(id); });
+    });
+
+    // Cuộn mượt theo liên kết nội bộ nhưng giữ sạch thanh địa chỉ (không gắn /#location, /#booking...)
+    document.addEventListener('click', e => {
+        const link = e.target.closest('a[href^="#"]');
+        if (!link) return;
+        const href = link.getAttribute('href') || '';
+        if (href.length <= 1) return;
+        const target = document.getElementById(href.slice(1));
+        if (!target) return;
+        e.preventDefault();
+        if (href === '#home') {
+            window.scrollTo({ top: 0, behavior: 'smooth' });
+        } else {
+            target.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        }
+        if (window.location.hash) {
+            history.replaceState(null, '', window.location.pathname + window.location.search);
+        }
+        requestAnimationFrame(hienThiTrangKhachHang);
     });
 }
 
@@ -1289,6 +1399,11 @@ window.addEventListener('DOMContentLoaded', () => {
     checkLoginStatus();
     taiDuLieuProfile();
     ganSuKienForm();
+    if (window.location.hash && window.location.hash.length > 1) {
+        const initialTarget = document.getElementById(window.location.hash.slice(1));
+        if (initialTarget) initialTarget.scrollIntoView({ behavior: 'auto', block: 'start' });
+        history.replaceState(null, '', window.location.pathname + window.location.search);
+    }
     hienThiTrangKhachHang();
 });
 

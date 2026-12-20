@@ -354,23 +354,56 @@
                 <p id="login-error" class="text-red-600 text-xs font-medium hidden">Tên đăng nhập hoặc mật khẩu chưa đúng. Vui lòng kiểm tra lại.</p>
                 <button type="submit" class="btn-solid-full mt-2">Đăng nhập</button>
             </form>
-            <div class="mt-5 pt-4 border-t border-[#e5e2d9] text-center space-y-2">
-                <div>
-                    <button type="button" onclick="chuyenCheDoDatLaiMatKhauKhach()" class="text-xs text-gray-500 hover:text-[#8b6d43] font-medium">
-                        Quên mật khẩu? Đặt lại bằng mã xác nhận 1 lần
-                    </button>
-                </div>
-                <form id="guest-reset-form" class="hidden space-y-3 text-left pt-3 border-t border-[#e5e2d9]" onsubmit="xuLyDatLaiMatKhauKhachBangMa(event)">
-                    <p class="text-xs text-gray-500">Nhập mã đặt lại mật khẩu 1 lần (hạn 15 phút) do quầy lễ tân / quản trị SSA Hotel cấp.</p>
-                    <input type="text" id="guest-reset-user" required class="flat-input" placeholder="Tên đăng nhập của bạn">
-                    <input type="text" id="guest-reset-token" required class="flat-input font-mono" placeholder="Mã đặt lại mật khẩu 1 lần">
-                    <input type="password" id="guest-reset-pass" required minlength="6" autocomplete="new-password" class="flat-input" placeholder="Mật khẩu mới (≥ 6 ký tự, chữ & số)">
-                    <input type="password" id="guest-reset-confirm" required minlength="6" autocomplete="new-password" class="flat-input" placeholder="Nhập lại mật khẩu mới">
-                    <p id="guest-reset-msg" class="text-xs font-medium hidden"></p>
-                    <button type="submit" class="btn-solid-full">Xác nhận đặt lại mật khẩu</button>
-                </form>
+            <div class="mt-5 pt-4 border-t border-[#e5e2d9] flex flex-col items-center gap-2 text-center">
+                <button type="button" onclick="moQuenMatKhauTuDangNhap()" class="text-xs text-[#8b6d43] hover:text-[#1f332b] font-medium">
+                    Quên mật khẩu?
+                </button>
                 <button type="button" onclick="moDangKyTuDangNhap()" class="text-sm text-[#1f332b] hover:text-[#8b6d43] font-medium">
                     Chưa có tài khoản? Đăng ký ngay
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Forgot Password Modal (Separate tab matching Login & Register) -->
+    <div id="forgot-password-modal" class="hidden fixed inset-0 bg-black/60 flex justify-center items-center z-50 p-4 overflow-y-auto">
+        <div class="modal-card bg-white p-8 w-full max-w-md relative my-8">
+            <button type="button" onclick="dongModal('forgot-password-modal')" aria-label="Đóng" class="modal-close">&times;</button>
+            <p class="eyebrow">Khôi phục tài khoản</p>
+            <h3 class="text-2xl font-serif text-dark mt-2 mb-1">Quên mật khẩu</h3>
+            <p class="text-sm text-gray-500 mb-6">Nhập email hoặc tên đăng nhập và bấm lấy mã để nhận mã xác thực 6 chữ số gửi về email của bạn.</p>
+
+            <form id="forgot-password-form" class="space-y-4 text-left" onsubmit="xuLyDatLaiMatKhauBangEmailOtp(event)">
+                <div>
+                    <label for="forgot-identifier" class="field-label">Email hoặc tên đăng nhập *</label>
+                    <div class="flex gap-2">
+                        <input type="text" id="forgot-identifier" required class="flat-input flex-1" placeholder="email@example.com hoặc username">
+                        <button type="button" id="btn-send-forgot-otp" onclick="guiMaOtpQuenMatKhau()" class="shrink-0 px-4 py-2.5 bg-[#8b6d43] text-white text-xs font-semibold uppercase tracking-wider hover:bg-[#1f332b] transition-colors">
+                            Lấy mã
+                        </button>
+                    </div>
+                </div>
+                <div id="forgot-otp-notice" class="hidden border border-[#d6cfb8] bg-[#fbfaf6] p-3 text-xs text-[#1f332b] space-y-1"></div>
+                <div>
+                    <label for="forgot-otp" class="field-label">Mã xác thực 6 chữ số *</label>
+                    <input type="text" id="forgot-otp" required inputmode="numeric" maxlength="6" autocomplete="one-time-code" class="flat-input font-mono tracking-[0.25em] text-center" placeholder="Nhập 6 số từ email">
+                </div>
+                <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    <div>
+                        <label for="forgot-new-pass" class="field-label">Mật khẩu mới *</label>
+                        <input type="password" id="forgot-new-pass" required minlength="6" autocomplete="new-password" class="flat-input" placeholder="≥ 6 ký tự, chữ & số">
+                    </div>
+                    <div>
+                        <label for="forgot-confirm-pass" class="field-label">Nhập lại mật khẩu *</label>
+                        <input type="password" id="forgot-confirm-pass" required minlength="6" autocomplete="new-password" class="flat-input" placeholder="Nhập lại mật khẩu">
+                    </div>
+                </div>
+                <p id="forgot-msg" class="text-xs font-medium hidden"></p>
+                <button type="submit" class="btn-solid-full mt-2">Đặt lại mật khẩu</button>
+            </form>
+            <div class="mt-5 pt-4 border-t border-[#e5e2d9] text-center">
+                <button type="button" onclick="moDangNhapTuQuenMatKhau()" class="text-sm text-[#1f332b] hover:text-[#8b6d43] font-medium">
+                    Quay lại đăng nhập
                 </button>
             </div>
         </div>

@@ -5,6 +5,7 @@ const path = require('node:path');
 const db = require('./database/db.cjs');
 const sec = require('./security.cjs');
 const ai = require('./ai.cjs');
+const mailer = require('./mailer.cjs');
 const minifier = require('./asset-minifier.cjs');
 
 const feRoot = path.resolve(__dirname, '../frontend');
@@ -508,6 +509,138 @@ const server = http.createServer(async (req, res) => {
             detail: `Thu hồi toàn bộ ${revoked} phiên đăng nhập của khách hàng.`
         });
         sendJson(req, res, 200, { ok: true, revoked }, { 'Set-Cookie': sec.buildClearCookie(sec.GUEST_COOKIE, req) });
+        return;
+    }
+
+    if (pathname === '/api/auth/customer/forgot-password/request' && req.method === 'POST') {
+        const ipLim = sec.consumeRateLimit('guest-otp-req-ip', clientIp, 5, 15 * 60 * 1000);
+        if (!ipLim.allowed) {
+            db.recordSecurityEvent({
+                event: 'RATE_LIMITED_429',
+                severity: 'medium',
+                ip: clientIp,
+                scope: 'guest',
+                path: pathname,
+                status: 429,
+                detail: 'Vượt giới hạn yêu cầu gửi mã OTP quên mật khẩu.'
+            });
+            sendJson(req, res, 429, { error: `Bạn yêu cầu mã quá nhiều lần. Vui lòng thử lại sau ${ipLim.retryAfterSec} giây.` });
+            return;
+        }
+        try {
+            const body = await readJsonBody(req, 8 * 1024);
+            const identifier = String(body.identifier || '').trim();
+            const coolKey = `${clientIp}|${identifier.toLowerCase()}`;
+            const cool = sec.consumeRateLimit('guest-otp-cooldown', coolKey, 1, 45 * 1000);
+            if (!cool.allowed) {
+                sendJson(req, res, 429, { error: `Vui lòng đợi ${cool.retryAfterSec} giây trước khi yêu cầu gửi lại mã mới.` });
+                return;
+            }
+            const issued = db.requestGuestEmailOtp(identifier);
+            const maskedEmail = mailer.maskEmail(issued.email);
+            let mailResult;
+            try {
+                mailResult = await mailer.sendPasswordResetOtpEmail({
+                    to: issued.email,
+                    guestName: issued.hoTen,
+                    otpCode: issued.otp,
+                    ttlMinutes: 10
+                });
+            } catch (mailErr) {
+                db.recordSecurityEvent({
+                    event: 'PASSWORD_RESET_MAIL_ERROR',
+                    severity: 'medium',
+                    ip: clientIp,
+                    scope: 'guest',
+                    userId: issued.userId,
+                    path: pathname,
+                    status: 502,
+                    detail: `Lỗi gửi email OTP tới ${maskedEmail}.`
+                });
+                sendJson(req, res, 502, { error: 'Không thể gửi email xác thực lúc này. Vui lòng kiểm tra cấu hình SMTP hoặc thử lại sau.' });
+                return;
+            }
+            // Không ghi mã OTP 6 số vào nhật ký an ninh
+            db.recordSecurityEvent({
+                event: 'PASSWORD_RESET_OTP_SENT',
+                severity: 'info',
+                ip: clientIp,
+                scope: 'guest',
+                userId: issued.userId,
+                role: 'guest',
+                path: pathname,
+                status: 200,
+                detail: `Cấp mã OTP 6 chữ số đặt lại mật khẩu tới ${maskedEmail} (${mailResult.mode}).`
+            });
+            if (mailResult.sent) {
+                sendJson(req, res, 200, {
+                    ok: true,
+                    delivery: mailResult.mode,
+                    maskedEmail,
+                    expiresAt: issued.expiresAt,
+                    message: `Đã gửi mã xác thực 6 chữ số về email ${maskedEmail} (hiệu lực 10 phút).`
+                });
+            } else {
+                sendJson(req, res, 200, {
+                    ok: true,
+                    delivery: 'demo',
+                    maskedEmail,
+                    expiresAt: issued.expiresAt,
+                    demoOtp: issued.otp,
+                    message: `Đã tạo mã xác thực 6 chữ số cho email ${maskedEmail} (hiệu lực 10 phút · chế độ demo chưa gắn SMTP).`
+                });
+            }
+        } catch (err) {
+            sendJson(req, res, err.statusCode || 400, { error: safeErrorMessage(err) });
+        }
+        return;
+    }
+
+    if (pathname === '/api/auth/customer/forgot-password/reset' && req.method === 'POST') {
+        const lim = sec.consumeRateLimit('guest-otp-reset', clientIp, 5, 15 * 60 * 1000);
+        if (!lim.allowed) {
+            db.recordSecurityEvent({
+                event: 'RATE_LIMITED_429',
+                severity: 'high',
+                ip: clientIp,
+                scope: 'guest',
+                path: pathname,
+                status: 429,
+                detail: 'Vượt giới hạn thử mã OTP 6 số quên mật khẩu.'
+            });
+            sendJson(req, res, 429, { error: `Thử sai quá nhiều lần. Vui lòng đợi ${lim.retryAfterSec} giây.` });
+            return;
+        }
+        try {
+            const body = await readJsonBody(req, 16 * 1024);
+            const updated = db.resetGuestPasswordWithEmailOtp(body.identifier, body.otp, body.newPassword);
+            db.recordSecurityEvent({
+                event: 'PASSWORD_RESET_SUCCESS',
+                severity: 'info',
+                ip: clientIp,
+                scope: 'guest',
+                userId: updated.MaKH,
+                role: 'guest',
+                path: pathname,
+                status: 200,
+                detail: `Khách hàng ${updated.HoTen} đặt lại mật khẩu bằng mã OTP email và thu hồi phiên cũ.`
+            });
+            sendJson(req, res, 200, {
+                ok: true,
+                message: 'Đặt lại mật khẩu thành công. Bạn có thể đăng nhập bằng mật khẩu mới ngay bây giờ.'
+            });
+        } catch (err) {
+            db.recordSecurityEvent({
+                event: 'PASSWORD_RESET_FAILED',
+                severity: 'medium',
+                ip: clientIp,
+                scope: 'guest',
+                path: pathname,
+                status: err.statusCode || 400,
+                detail: 'Mã OTP 6 số không khớp, hết hạn hoặc mật khẩu mới chưa đạt chuẩn.'
+            });
+            sendJson(req, res, err.statusCode || 400, { error: safeErrorMessage(err) });
+        }
         return;
     }
 

@@ -228,8 +228,6 @@ async function xuLyDangNhapAdmin(e) {
 
     const username = document.getElementById('login-user').value.trim().toLowerCase();
     const password = document.getElementById('login-pass').value;
-    const totpInput = document.getElementById('login-totp');
-    const totpCode = totpInput ? totpInput.value.trim() : '';
     const submitBtn = e.submitter || e.target.querySelector('button[type=submit]');
     document.getElementById('login-error')?.classList.add('hidden');
 
@@ -244,14 +242,10 @@ async function xuLyDangNhapAdmin(e) {
             method: 'POST',
             credentials: 'same-origin',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ username, password, totpCode })
+            body: JSON.stringify({ username, password })
         });
         const data = await res.json().catch(() => ({}));
         if (!res.ok || !data.staff) {
-            if (data.requireTotp) {
-                document.getElementById('login-totp-wrap')?.classList.remove('hidden');
-                totpInput?.focus();
-            }
             hienLoiDangNhapAdmin(data.error || 'Sai tên đăng nhập hoặc mật khẩu. Vui lòng kiểm tra lại.');
             return;
         }
@@ -264,53 +258,6 @@ async function xuLyDangNhapAdmin(e) {
         hienLoiDangNhapAdmin('Không thể kết nối máy chủ xác thực PMS.');
     } finally {
         if (submitBtn) submitBtn.disabled = false;
-    }
-}
-
-function chuyenCheDoDatLaiMatKhauAdmin() {
-    const form = document.getElementById('staff-reset-form');
-    if (!form) return;
-    form.classList.toggle('hidden');
-    document.getElementById('staff-reset-msg')?.classList.add('hidden');
-}
-
-async function xuLyDatLaiMatKhauAdminBangMa(e) {
-    e.preventDefault();
-    const identifier = document.getElementById('staff-reset-user')?.value.trim() || '';
-    const token = document.getElementById('staff-reset-token')?.value.trim() || '';
-    const newPassword = document.getElementById('staff-reset-pass')?.value || '';
-    const confirmPassword = document.getElementById('staff-reset-confirm')?.value || '';
-    const msgEl = document.getElementById('staff-reset-msg');
-    const showMsg = (txt, isErr) => {
-        if (!msgEl) return;
-        msgEl.innerText = txt;
-        msgEl.classList.remove('hidden', 'text-red-600', 'text-[#1d6342]');
-        msgEl.classList.add(isErr ? 'text-red-600' : 'text-[#1d6342]');
-    };
-    if (newPassword !== confirmPassword) {
-        showMsg('Mật khẩu nhập lại chưa khớp.', true);
-        return;
-    }
-    const btn = e.submitter || e.target?.querySelector('button[type=submit]');
-    if (btn) btn.disabled = true;
-    try {
-        const res = await fetch('/api/auth/password-reset/confirm', {
-            method: 'POST',
-            credentials: 'same-origin',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ scope: 'admin', identifier, token, newPassword })
-        });
-        const data = await res.json().catch(() => ({}));
-        if (!res.ok) {
-            showMsg(data.error || 'Không thể đặt lại mật khẩu.', true);
-            return;
-        }
-        e.target.reset();
-        showMsg(data.message || 'Đặt lại mật khẩu thành công. Hãy đăng nhập bằng mật khẩu mới.', false);
-    } catch {
-        showMsg('Lỗi kết nối máy chủ.', true);
-    } finally {
-        if (btn) btn.disabled = false;
     }
 }
 
@@ -992,7 +939,6 @@ async function taiDuLieuAnNinh() {
         setTxt('sec-stat-failed', s.failedLogins24h || 0);
         setTxt('sec-stat-blocked', s.blockedRequests24h || 0);
         setTxt('sec-stat-sessions', s.activeSessionsCount || 0);
-        capNhatGiaoDien2FA(data.totpStatus || { enabled: false });
 
         const sessions = Array.isArray(data.sessions) ? data.sessions : [];
         if (sessBody) {
@@ -1123,135 +1069,6 @@ async function xuLyDangXuatTatCaAdmin() {
     window.SSASync?.notifyAuthChange?.();
     xoaPhienAdmin();
     window.location.reload();
-}
-
-function saoChepVanBan(elementId) {
-    const txt = document.getElementById(elementId)?.innerText || '';
-    if (!txt || txt === '---') return;
-    navigator.clipboard?.writeText(txt).catch(() => {});
-}
-
-function hienThongBao2FA(text, isError = false) {
-    const el = document.getElementById('totp-msg');
-    if (!el) return;
-    el.innerText = text;
-    el.classList.remove('hidden', 'text-red-600', 'text-[#1d6342]');
-    el.classList.add(isError ? 'text-red-600' : 'text-[#1d6342]');
-}
-
-function capNhatGiaoDien2FA(status) {
-    const enabled = Boolean(status && status.enabled);
-    const badge = document.getElementById('totp-status-badge');
-    if (badge) {
-        badge.innerText = enabled ? 'Đang bật 2FA' : 'Đang tắt';
-        badge.className = 'px-2.5 py-0.5 rounded-full text-xs font-semibold ' + (enabled ? 'bg-green-100 text-green-700' : 'bg-gray-100 text-gray-600');
-    }
-    document.getElementById('totp-panel-off')?.classList.toggle('hidden', enabled);
-    document.getElementById('totp-panel-on')?.classList.toggle('hidden', !enabled);
-    if (enabled) document.getElementById('totp-setup-box')?.classList.add('hidden');
-}
-
-async function batDauThietLap2FA() {
-    try {
-        const res = await fetch('/api/auth/staff/2fa/setup', { method: 'POST', credentials: 'same-origin' });
-        const data = await res.json().catch(() => ({}));
-        if (!res.ok) {
-            hienThongBao2FA(data.error || 'Không thể khởi tạo 2FA.', true);
-            return;
-        }
-        const secretEl = document.getElementById('totp-secret-text');
-        const uriEl = document.getElementById('totp-uri-text');
-        if (secretEl) secretEl.innerText = data.secret || '---';
-        if (uriEl) uriEl.innerText = data.otpauthUrl || '---';
-        document.getElementById('totp-setup-box')?.classList.remove('hidden');
-        hienThongBao2FA('Đã tạo khóa bí mật 2FA. Nhập vào ứng dụng Authenticator rồi nhập mã 6 số để kích hoạt.', false);
-    } catch {
-        hienThongBao2FA('Lỗi kết nối khi khởi tạo 2FA.', true);
-    }
-}
-
-async function xacNhanKichHoat2FA(e) {
-    e.preventDefault();
-    const code = document.getElementById('totp-confirm-code')?.value.trim() || '';
-    try {
-        const res = await fetch('/api/auth/staff/2fa/enable', {
-            method: 'POST',
-            credentials: 'same-origin',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ totpCode: code })
-        });
-        const data = await res.json().catch(() => ({}));
-        if (!res.ok) {
-            hienThongBao2FA(data.error || 'Mã OTP không khớp.', true);
-            return;
-        }
-        e.target.reset();
-        capNhatGiaoDien2FA({ enabled: true });
-        hienThongBao2FA('Đã bật xác thực 2 lớp (2FA TOTP) thành công cho tài khoản Admin.', false);
-        taiDuLieuAnNinh();
-    } catch {
-        hienThongBao2FA('Lỗi kết nối khi kích hoạt 2FA.', true);
-    }
-}
-
-async function tatXacThuc2FA(e) {
-    e.preventDefault();
-    const currentPassword = document.getElementById('totp-disable-pass')?.value || '';
-    const totpCode = document.getElementById('totp-disable-code')?.value.trim() || '';
-    try {
-        const res = await fetch('/api/auth/staff/2fa/disable', {
-            method: 'POST',
-            credentials: 'same-origin',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ currentPassword, totpCode })
-        });
-        const data = await res.json().catch(() => ({}));
-        if (!res.ok) {
-            hienThongBao2FA(data.error || 'Không thể tắt 2FA.', true);
-            return;
-        }
-        e.target.reset();
-        capNhatGiaoDien2FA({ enabled: false });
-        hienThongBao2FA('Đã tắt xác thực 2 lớp (2FA TOTP).', false);
-        taiDuLieuAnNinh();
-    } catch {
-        hienThongBao2FA('Lỗi kết nối khi tắt 2FA.', true);
-    }
-}
-
-async function capMaDatLaiMatKhau(e) {
-    e.preventDefault();
-    const scope = document.getElementById('issue-reset-scope')?.value || 'guest';
-    const identifier = document.getElementById('issue-reset-user')?.value.trim() || '';
-    const msgEl = document.getElementById('issue-reset-msg');
-    const box = document.getElementById('issued-reset-box');
-    const showMsg = (txt, isErr) => {
-        if (!msgEl) return;
-        msgEl.innerText = txt;
-        msgEl.classList.remove('hidden', 'text-red-600', 'text-[#1d6342]');
-        msgEl.classList.add(isErr ? 'text-red-600' : 'text-[#1d6342]');
-    };
-    try {
-        const res = await fetch('/api/security/issue-reset-token', {
-            method: 'POST',
-            credentials: 'same-origin',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ scope, identifier })
-        });
-        const data = await res.json().catch(() => ({}));
-        if (!res.ok) {
-            box?.classList.add('hidden');
-            showMsg(data.error || 'Không thể tạo mã đặt lại mật khẩu.', true);
-            return;
-        }
-        document.getElementById('issued-reset-info').innerText = `Tài khoản: ${data.displayName} (${data.accountName}) · Hết hạn lúc ${formatNgayGio(data.expiresAt)}`;
-        document.getElementById('issued-reset-token').innerText = data.token;
-        box?.classList.remove('hidden');
-        showMsg('Đã tạo mã đặt lại mật khẩu 1 lần thành công.', false);
-        taiDuLieuAnNinh();
-    } catch {
-        showMsg('Lỗi kết nối máy chủ.', true);
-    }
 }
 
 // ============================================================

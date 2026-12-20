@@ -8,6 +8,7 @@ const SESSION_TTL_MS = 8 * 60 * 60 * 1000; // Tối đa 8 giờ tuyệt đối
 const STAFF_IDLE_TTL_MS = 2 * 60 * 60 * 1000; // Tự hết hạn nếu nhân viên không thao tác 2 giờ
 const GUEST_IDLE_TTL_MS = 4 * 60 * 60 * 1000; // Tự hết hạn nếu khách không thao tác 4 giờ
 const RESET_TOKEN_TTL_MS = 15 * 60 * 1000; // Mã đặt lại mật khẩu hết hạn sau 15 phút (dùng 1 lần)
+const EMAIL_OTP_TTL_MS = 10 * 60 * 1000; // Mã OTP 6 chữ số qua email hết hạn sau 10 phút
 const RATE_WINDOW_MS = 15 * 60 * 1000; // 15 phút
 const RATE_MAX_ATTEMPTS = 10;
 const BASE32_ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
@@ -74,6 +75,10 @@ function generateCsrfToken() {
 
 function generateResetToken() {
     return crypto.randomBytes(24).toString('base64url');
+}
+
+function generateEmailOtp6() {
+    return String(crypto.randomInt(100000, 1000000));
 }
 
 function base32Encode(buf) {
@@ -408,6 +413,7 @@ module.exports = {
     STAFF_IDLE_TTL_MS,
     GUEST_IDLE_TTL_MS,
     RESET_TOKEN_TTL_MS,
+    EMAIL_OTP_TTL_MS,
     DUMMY_SCRYPT_HASH,
     isPasswordHashed,
     hashPassword,
@@ -416,6 +422,7 @@ module.exports = {
     generateSessionToken,
     generateCsrfToken,
     generateResetToken,
+    generateEmailOtp6,
     base32Encode,
     base32Decode,
     generateTotpSecret,

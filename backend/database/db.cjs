@@ -837,6 +837,86 @@ function consumePasswordResetToken(scope, identifier, rawToken, newPassword) {
     return safeResult;
 }
 
+function findCustomerByIdentifier(identifier) {
+    const key = String(identifier || '').trim().toLowerCase();
+    if (!key) return null;
+    const customers = parseKey('KhachHang', []);
+    return customers.find(c =>
+        String(c.Email || '').trim().toLowerCase() === key ||
+        String(c.username || '').trim().toLowerCase() === key ||
+        String(c.MaKH || '').trim().toLowerCase() === key
+    ) || null;
+}
+
+function requestGuestEmailOtp(identifier) {
+    openDB();
+    const found = findCustomerByIdentifier(identifier);
+    if (!found) {
+        throw badRequestError('Không tìm thấy tài khoản khách hàng với email hoặc tên đăng nhập này.');
+    }
+    const email = String(found.Email || '').trim();
+    if (!email || !email.includes('@')) {
+        throw badRequestError('Tài khoản này chưa cập nhật địa chỉ email để nhận mã xác thực.');
+    }
+    const nowMs = Date.now();
+    // Hủy các mã OTP cũ chưa dùng của tài khoản này và dọn mã hết hạn
+    db.prepare('DELETE FROM MaDatLaiMatKhau WHERE ExpiresAt <= ? OR (Scope = ? AND UserId = ? AND UsedAt = 0)')
+        .run(nowMs, 'guest_otp', found.MaKH);
+
+    const otp = sec.generateEmailOtp6();
+    const tokenHash = sec.hashSessionToken(`guest_otp:${found.MaKH}:${otp}`);
+    const expiresAt = nowMs + sec.EMAIL_OTP_TTL_MS;
+    db.prepare('INSERT INTO MaDatLaiMatKhau (TokenHash, Scope, UserId, IssuedBy, ExpiresAt, UsedAt, CreatedAt) VALUES (?, ?, ?, ?, ?, 0, ?)')
+        .run(tokenHash, 'guest_otp', found.MaKH, 'email_otp', expiresAt, new Date(nowMs).toISOString());
+
+    return {
+        userId: found.MaKH,
+        username: found.username || '',
+        hoTen: found.HoTen || found.username || 'Quý khách',
+        email,
+        otp,
+        expiresAt
+    };
+}
+
+function resetGuestPasswordWithEmailOtp(identifier, rawOtp, newPassword) {
+    openDB();
+    const cleanOtp = String(rawOtp || '').replace(/[\s-]+/g, '');
+    if (!/^\d{6}$/.test(cleanOtp)) {
+        throw badRequestError('Mã xác thực phải gồm đúng 6 chữ số.');
+    }
+    const checkPw = sec.validateStrongPassword(newPassword, { requireComplexity: true });
+    if (!checkPw.ok) throw badRequestError(checkPw.error);
+
+    const found = findCustomerByIdentifier(identifier);
+    if (!found) {
+        throw badRequestError('Mã xác thực không hợp lệ hoặc đã hết hạn.');
+    }
+    const tokenHash = sec.hashSessionToken(`guest_otp:${found.MaKH}:${cleanOtp}`);
+    const row = db.prepare('SELECT TokenHash, Scope, UserId, ExpiresAt, UsedAt FROM MaDatLaiMatKhau WHERE TokenHash = ?').get(tokenHash);
+    const nowMs = Date.now();
+    if (!row || row.Scope !== 'guest_otp' || row.UserId !== found.MaKH || Number(row.UsedAt || 0) !== 0 || Number(row.ExpiresAt || 0) <= nowMs) {
+        throw badRequestError('Mã xác thực 6 chữ số không đúng, đã hết hạn hoặc đã được sử dụng.');
+    }
+
+    const mark = db.prepare('UPDATE MaDatLaiMatKhau SET UsedAt = ? WHERE TokenHash = ? AND UsedAt = 0').run(nowMs, tokenHash);
+    if (Number(mark?.changes || 0) !== 1) {
+        throw badRequestError('Mã xác thực đã được sử dụng.');
+    }
+
+    const customers = parseKey('KhachHang', []);
+    const idx = customers.findIndex(c => c.MaKH === found.MaKH);
+    if (idx < 0) throw badRequestError('Không tìm thấy tài khoản khách hàng.');
+    customers[idx].password = sec.hashPassword(newPassword);
+    db.prepare('INSERT OR REPLACE INTO HeThongLuuTru (Khoa, GiaTriJson, CapNhatLuc) VALUES (?, ?, ?)')
+        .run('KhachHang', JSON.stringify(customers), new Date(nowMs).toISOString());
+
+    deleteUserSessions('guest', found.MaKH);
+    syncRelationalTables();
+    stateVersion += 1;
+    return sec.stripCustomerSecrets(customers[idx]);
+}
+
 function authenticateStaff(username, password) {
     const res = authenticateStaffWith2fa(username, password, '');
     return res.ok ? res.staff : null;
@@ -1798,5 +1878,7 @@ module.exports = {
     changeStaffPassword,
     createPasswordResetToken,
     consumePasswordResetToken,
+    requestGuestEmailOtp,
+    resetGuestPasswordWithEmailOtp,
     getVersion: () => stateVersion
 };

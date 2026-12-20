@@ -49,24 +49,8 @@
             <form id="login-form" class="space-y-4">
                 <input type="text" id="login-user" required autocomplete="username" class="w-full border border-[#d4d0c5] p-3 outline-none focus:border-[#8b6d43]" placeholder="Tên đăng nhập nhân viên">
                 <input type="password" id="login-pass" required autocomplete="current-password" class="w-full border border-[#d4d0c5] p-3 outline-none focus:border-[#8b6d43]" placeholder="Mật khẩu">
-                <div id="login-totp-wrap" class="hidden text-left">
-                    <label for="login-totp" class="block text-xs text-[#5c655f] mb-1">Mã OTP 2FA (6 chữ số từ Google Authenticator)</label>
-                    <input type="text" id="login-totp" inputmode="numeric" maxlength="6" autocomplete="one-time-code" class="w-full border border-[#8b6d43] p-3 font-mono tracking-[0.25em] text-center outline-none" placeholder="000000">
-                </div>
                 <p id="login-error" class="text-red-600 text-xs font-semibold hidden">Sai tên đăng nhập hoặc mật khẩu. Vui lòng kiểm tra lại.</p>
                 <button type="submit" class="w-full bg-[#1f332b] text-white font-semibold py-3 uppercase tracking-wider text-xs hover:bg-[#8b6d43]">Đăng nhập hệ thống</button>
-            </form>
-            <div class="mt-4 pt-3 border-t border-[#e2dfd5]">
-                <button type="button" id="btn-toggle-staff-reset" onclick="chuyenCheDoDatLaiMatKhauAdmin()" class="text-xs text-[#1f332b] hover:text-[#8b6d43] font-medium">Quên mật khẩu? Đặt lại bằng mã 1 lần</button>
-            </div>
-            <form id="staff-reset-form" class="hidden space-y-3 mt-4 text-left" onsubmit="xuLyDatLaiMatKhauAdminBangMa(event)">
-                <p class="text-xs text-[#5c655f]">Nhập mã đặt lại mật khẩu dùng 1 lần (hạn 15 phút) do Ban Giám Đốc cấp.</p>
-                <input type="text" id="staff-reset-user" required class="w-full border border-[#d4d0c5] p-2.5 text-sm outline-none focus:border-[#8b6d43]" placeholder="Tên đăng nhập / Mã NV (vd: letan)">
-                <input type="text" id="staff-reset-token" required class="w-full border border-[#d4d0c5] p-2.5 text-sm font-mono outline-none focus:border-[#8b6d43]" placeholder="Mã đặt lại mật khẩu 1 lần">
-                <input type="password" id="staff-reset-pass" required minlength="6" autocomplete="new-password" class="w-full border border-[#d4d0c5] p-2.5 text-sm outline-none focus:border-[#8b6d43]" placeholder="Mật khẩu mới (≥ 6 ký tự, chữ & số)">
-                <input type="password" id="staff-reset-confirm" required minlength="6" autocomplete="new-password" class="w-full border border-[#d4d0c5] p-2.5 text-sm outline-none focus:border-[#8b6d43]" placeholder="Nhập lại mật khẩu mới">
-                <p id="staff-reset-msg" class="text-xs font-semibold hidden"></p>
-                <button type="submit" class="w-full bg-[#8b6d43] text-white font-semibold py-2.5 uppercase tracking-wider text-xs hover:bg-[#1f332b]">Xác nhận đặt lại mật khẩu</button>
             </form>
         </div>
     </div>
@@ -313,62 +297,6 @@
                             <p id="sec-stat-sessions" class="text-2xl font-serif text-[#1d6342] mt-1">0</p>
                         </div>
                     </div>
-                </div>
-
-                <div class="grid grid-cols-1 xl:grid-cols-2 gap-6">
-                    <section class="bg-white border border-[#dedbd1] p-6 space-y-4">
-                        <div class="flex justify-between items-center border-b border-[#e6e3da] pb-2">
-                            <h4 class="text-base font-serif text-[#1f332b]">Xác thực 2 lớp (2FA / TOTP — Admin)</h4>
-                            <span id="totp-status-badge" class="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-gray-100 text-gray-600">Đang kiểm tra...</span>
-                        </div>
-                        <p class="text-xs text-[#5c655f]">Chuẩn RFC 6238 (SHA-1, 6 chữ số, chu kỳ 30 giây), tương thích Google Authenticator / Microsoft Authenticator / Authy.</p>
-                        <div id="totp-panel-off" class="space-y-3">
-                            <button type="button" id="btn-start-totp" onclick="batDauThietLap2FA()" class="px-4 py-2 bg-[#1f332b] text-white text-xs font-semibold hover:bg-[#8b6d43]">Tạo khóa bí mật 2FA</button>
-                            <div id="totp-setup-box" class="hidden border border-[#dedbd1] bg-[#fbfaf6] p-4 space-y-3 text-xs">
-                                <p class="font-semibold text-[#1f332b]">Bước 1: Nhập khóa bí mật sau vào ứng dụng Authenticator (chọn "Nhập khóa thiết lập" / Time-based):</p>
-                                <div class="flex flex-wrap items-center gap-2">
-                                    <code id="totp-secret-text" class="px-2.5 py-1.5 bg-white border border-[#d4d0c5] font-mono text-sm tracking-wider select-all">---</code>
-                                    <button type="button" onclick="saoChepVanBan('totp-secret-text')" class="px-2.5 py-1.5 border border-[#1f332b] text-[#1f332b] hover:bg-[#1f332b] hover:text-white">Sao chép</button>
-                                </div>
-                                <p class="text-[11px] text-[#5c655f] break-all">URI: <code id="totp-uri-text" class="select-all">---</code></p>
-                                <form id="totp-confirm-form" class="flex flex-wrap gap-2 items-center pt-1" onsubmit="xacNhanKichHoat2FA(event)">
-                                    <input type="text" id="totp-confirm-code" required inputmode="numeric" maxlength="6" class="border border-[#d4d0c5] bg-white px-3 py-2 font-mono text-sm w-36 text-center" placeholder="Mã 6 chữ số">
-                                    <button type="submit" class="px-4 py-2 bg-[#1d6342] text-white text-xs font-semibold hover:bg-[#154c32]">Kích hoạt 2FA</button>
-                                </form>
-                            </div>
-                        </div>
-                        <div id="totp-panel-on" class="hidden space-y-3">
-                            <p class="text-xs text-[#1d6342] font-semibold">Tài khoản Ban Giám Đốc hiện đang được bảo vệ bằng mã OTP 2FA khi đăng nhập.</p>
-                            <form id="totp-disable-form" class="grid grid-cols-1 sm:grid-cols-3 gap-2" onsubmit="tatXacThuc2FA(event)">
-                                <input type="password" id="totp-disable-pass" required autocomplete="current-password" class="border border-[#d4d0c5] p-2 text-xs" placeholder="Mật khẩu hiện tại">
-                                <input type="text" id="totp-disable-code" required inputmode="numeric" maxlength="6" class="border border-[#d4d0c5] p-2 text-xs font-mono text-center" placeholder="Mã OTP 6 số">
-                                <button type="submit" class="border border-red-300 text-red-700 text-xs font-semibold py-2 hover:bg-red-50">Tắt 2FA</button>
-                            </form>
-                        </div>
-                        <p id="totp-msg" class="text-xs font-semibold hidden"></p>
-                    </section>
-
-                    <section class="bg-white border border-[#dedbd1] p-6 space-y-4">
-                        <h4 class="text-base font-serif text-[#1f332b] border-b border-[#e6e3da] pb-2">Cấp mã đặt lại mật khẩu 1 lần (hạn 15 phút)</h4>
-                        <p class="text-xs text-[#5c655f]">Sinh mã ngẫu nhiên 192-bit dùng 1 lần (chỉ lưu hash SHA-256 trong SQLite) để cấp cho khách hàng hoặc nhân viên quên mật khẩu.</p>
-                        <form id="issue-reset-form" class="grid grid-cols-1 sm:grid-cols-3 gap-3 text-sm" onsubmit="capMaDatLaiMatKhau(event)">
-                            <select id="issue-reset-scope" class="border border-[#d4d0c5] p-2.5 text-xs bg-white">
-                                <option value="guest">Khách hàng (Cổng /)</option>
-                                <option value="admin">Nhân viên (Cổng /admin)</option>
-                            </select>
-                            <input type="text" id="issue-reset-user" required class="border border-[#d4d0c5] p-2.5 text-xs" placeholder="Username / Mã KH / Mã NV">
-                            <button type="submit" class="bg-[#1f332b] text-white text-xs font-semibold py-2.5 hover:bg-[#8b6d43]">Tạo mã 1 lần</button>
-                        </form>
-                        <div id="issued-reset-box" class="hidden border border-[#8b6d43]/50 bg-[#fbf5e8] p-3.5 text-xs space-y-1.5">
-                            <p id="issued-reset-info" class="font-semibold text-[#1f332b]"></p>
-                            <div class="flex flex-wrap items-center gap-2">
-                                <code id="issued-reset-token" class="px-2.5 py-1 bg-white border border-[#d4d0c5] font-mono text-xs select-all break-all">---</code>
-                                <button type="button" onclick="saoChepVanBan('issued-reset-token')" class="px-2.5 py-1 border border-[#1f332b] text-[#1f332b] hover:bg-[#1f332b] hover:text-white">Sao chép mã</button>
-                            </div>
-                            <p class="text-[11px] text-[#8b6020]">Lưu ý: Mã chỉ hiển thị duy nhất 1 lần này và tự vô hiệu sau 15 phút hoặc ngay khi đổi mật khẩu xong.</p>
-                        </div>
-                        <p id="issue-reset-msg" class="text-xs font-semibold hidden"></p>
-                    </section>
                 </div>
 
                 <section class="bg-white border border-[#dedbd1] p-6">
