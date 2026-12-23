@@ -146,7 +146,7 @@ async function discoverAvailableFlashModels(apiKey) {
 
 function shouldDisableThinking(model) {
     const m = String(model || '').toLowerCase();
-    return (m.includes('2.5') || m.includes('flash-latest')) && !m.includes('pro');
+    return (m.includes('2.5') || m.includes('3.') || m.includes('flash-latest') || m.includes('flash-lite')) && !m.includes('pro');
 }
 
 async function invokeSingleModel({ apiKey, model, systemInstruction, parts, temperature, disableThinking }) {
@@ -257,7 +257,7 @@ function buildOperationalSnapshot(state) {
     const customers = Array.isArray(state.customers) ? state.customers : [];
     const reviews = Array.isArray(state.reviews) ? state.reviews : [];
     const extra = state.extra && typeof state.extra === 'object' ? state.extra : {};
-    const businessDate = String(extra.businessDate || new Date().toISOString().slice(0, 10));
+    const businessDate = String(extra.businessDate || new Date(Date.now() + 7 * 60 * 60 * 1000).toISOString().slice(0, 10));
     const creditLimit = Number(extra.settings?.credit || 2000);
     const lines = Array.isArray(extra.lines) ? extra.lines : [];
     const payments = Array.isArray(extra.payments) ? extra.payments : [];
@@ -431,15 +431,20 @@ function buildOperationalSnapshot(state) {
         });
     }
 
-    // 10. An ninh khóa cửa NFC từ CCCD
+    // 10. An ninh khóa cửa NFC từ CCCD (chỉ tính trong 24h gần nhất hoặc ngày kinh doanh hiện tại)
     const nfcLogs = Array.isArray(extra.nfcLogs) ? extra.nfcLogs : [];
-    const deniedNfc = nfcLogs.filter(x => x && x.result === 'DENIED');
+    const deniedNfc = nfcLogs.filter(x => {
+        if (!x || x.result !== 'DENIED') return false;
+        const atIso = String(x.at || '');
+        const logDate = String(x.date || '');
+        return (atIso && atIso >= cutoffIso) || (logDate && logDate === businessDate);
+    });
     if (deniedNfc.length >= 1) {
         alerts.push({
             id: 'MON-NFC-SECURITY',
             category: 'An ninh khóa NFC',
             severity: deniedNfc.length >= 2 ? 'high' : 'medium',
-            title: `Phát hiện ${deniedNfc.length} lần quẹt thẻ CCCD/NFC bị từ chối mở cửa`,
+            title: `Phát hiện ${deniedNfc.length} lần quẹt thẻ CCCD/NFC bị từ chối mở cửa (24h)`,
             detail: deniedNfc.slice(-3).map(x => `Phòng ${x.room}: ${x.reason || x.reasonCode}`).join('; '),
             action: 'Kiểm tra camera hành lang và xác minh khách sử dụng thẻ CCCD đúng phòng.'
         });

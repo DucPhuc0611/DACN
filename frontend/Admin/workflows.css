@@ -50,9 +50,12 @@
 .pms-nfc-box{border:1px solid #c8c3b6;background:#f4f7f5;padding:12px 14px;display:grid;gap:8px}
 .pms-nfc-box p{font-size:12px;color:#5c655f;margin:0;line-height:1.45}
 .nfc-reader-panel{border:1px solid #c8c3b6;background:#f7f6f1;padding:16px;display:grid;gap:12px;margin-bottom:18px}
-.nfc-reader-grid{display:grid;grid-template-columns:180px minmax(0,1fr) auto;gap:10px;align-items:end}
+.nfc-reader-grid{display:grid;grid-template-columns:200px minmax(240px,1fr);gap:10px;align-items:end}
 .nfc-reader-grid label{display:grid;gap:4px;font-size:12.5px;color:#1f332b;font-weight:600}
 .nfc-reader-grid input,.nfc-reader-grid select{width:100%;border:1px solid #c8c3b6;padding:8px 10px;background:#ffffff;color:#222c28;font-size:13px;font-weight:400}
+.nfc-ios-guide{border:1px solid #d9d4c6;background:#ffffff;padding:12px 14px;font-size:12.5px;color:#222c28;line-height:1.55;display:grid;gap:6px}
+.nfc-ios-guide[hidden]{display:none}
+.nfc-ios-guide ol{margin:0;padding-left:18px;display:grid;gap:4px}
 .nfc-result-ok{padding:11px 13px;border:1px solid #c2decb;background:#edf6f1;color:#1d6342;font-size:13px;font-weight:600}
 .nfc-result-deny{padding:11px 13px;border:1px solid #e4c1be;background:#fdf2f1;color:#9c2b23;font-size:13px;font-weight:600}
 @media(max-width:900px){aside{width:180px!important;flex-shrink:0}main{margin-left:0!important}main>header{padding:12px}main>div{padding:14px!important}#header-actions{display:none}.pms-panel{padding:14px}.nfc-reader-grid{grid-template-columns:1fr}}

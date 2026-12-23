@@ -1,4 +1,5 @@
 'use strict';
+const crypto = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
 const { spawn } = require('node:child_process');
@@ -956,6 +957,7 @@ function getScopedStorage(scope, session) {
         const rows = db.prepare('SELECT Khoa, GiaTriJson FROM HeThongLuuTru').all();
         const items = {};
         for (const r of rows) {
+            if (!ALLOWED_KEYS.has(r.Khoa)) continue;
             if (r.Khoa === 'KhachHang') {
                 const list = parseKey('KhachHang', []);
                 items.KhachHang = JSON.stringify(list.map(sec.stripCustomerSecrets));
@@ -1343,10 +1345,8 @@ function updateScopedStorage(updates, scope, session) {
                     wfMutated = true;
                 }
 
-                if (Object.prototype.hasOwnProperty.call(incoming, 'nfcLogs') && !deepEqualJson(incoming.nfcLogs, existing.nfcLogs)) {
-                    next.nfcLogs = mergeAppendOnly(existing.nfcLogs, incoming.nfcLogs, 'id');
-                    wfMutated = true;
-                }
+                // nfcLogs chỉ do máy chủ ghi qua /api/nfc/verify (server-authoritative, chống giả mạo từ client)
+                next.nfcLogs = Array.isArray(existing.nfcLogs) ? existing.nfcLogs : [];
 
                 for (const finKey of ['invoices', 'payments']) {
                     if (Object.prototype.hasOwnProperty.call(incoming, finKey) && !deepEqualJson(incoming[finKey], existing[finKey])) {
@@ -1858,6 +1858,22 @@ function getRelationalSummary() {
     return { dbFile: path.basename(DB_FILE), sqlServer: MSSQL_SERVER, sqlDatabase: 'SSA_Hotel_PMS', version: stateVersion, tables: result };
 }
 
+function getOrCreateServerSecret(name) {
+    openDB();
+    const key = `__ServerSecret_${String(name || 'default').replace(/[^a-zA-Z0-9_-]/g, '')}`;
+    const row = db.prepare('SELECT GiaTriJson FROM HeThongLuuTru WHERE Khoa = ?').get(key);
+    if (row && row.GiaTriJson) {
+        try {
+            const parsed = JSON.parse(row.GiaTriJson);
+            if (typeof parsed === 'string' && parsed.length >= 32) return parsed;
+        } catch {}
+    }
+    const fresh = crypto.randomBytes(32).toString('hex');
+    db.prepare('INSERT OR REPLACE INTO HeThongLuuTru (Khoa, GiaTriJson, CapNhatLuc) VALUES (?, ?, ?)')
+        .run(key, JSON.stringify(fresh), new Date().toISOString());
+    return fresh;
+}
+
 function appendNfcAccessLog(entry) {
     openDB();
     const extra = parseKey('SSA_Workflows_v1', {}) || {};
@@ -1879,6 +1895,8 @@ module.exports = {
     getScopedStorage,
     updateStorage,
     updateScopedStorage,
+    getOrCreateServerSecret,
+    todayStr,
     appendNfcAccessLog,
     resetToSeed,
     getRelationalSummary,

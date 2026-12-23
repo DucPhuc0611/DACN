@@ -946,7 +946,7 @@ async function taiDuLieuAnNinh() {
                 ? sessions.map(item => `
                     <tr class="border-b hover:bg-gray-50">
                         <td class="p-3 font-mono text-xs">${escapeHTML(item.sessionId)}</td>
-                        <td class="p-3"><span class="px-2 py-0.5 text-xs font-semibold ${item.scope === 'admin' ? 'bg-[#1f332b] text-white' : 'bg-[#efede4] text-[#1f332b]'}">${item.scope === 'admin' ? 'PMS Admin' : 'Khách hàng'}</span></td>
+                        <td class="p-3"><span class="inline-block whitespace-nowrap px-2 py-0.5 text-xs font-semibold ${item.scope === 'admin' ? 'bg-[#1f332b] text-white' : 'bg-[#efede4] text-[#1f332b]'}">${item.scope === 'admin' ? 'PMS Admin' : 'Khách hàng'}</span></td>
                         <td class="p-3 font-semibold text-dark">${escapeHTML(item.name)} <span class="text-xs text-gray-500">(${escapeHTML(item.userId)})</span></td>
                         <td class="p-3 text-xs uppercase text-gray-600">${escapeHTML(item.role)}</td>
                         <td class="p-3 font-mono text-xs text-gray-600">${escapeHTML(item.ip)}</td>
@@ -1077,6 +1077,20 @@ async function xuLyDangXuatTatCaAdmin() {
 document.getElementById('login-form')?.addEventListener('submit', xuLyDangNhapAdmin);
 
 window.addEventListener('DOMContentLoaded', () => {
+    // Bắt liên kết chạm thẻ NFC NDEF / iOS Shortcuts (?nfcRoom=...&nfcCred=...&nfcAuto=1) rồi làm sạch URL ngay
+    try {
+        const qs = new URLSearchParams(window.location.search);
+        const nfcCred = String(qs.get('nfcCred') || '').trim();
+        const nfcRoom = String(qs.get('nfcRoom') || '').trim().toUpperCase();
+        const nfcAuto = qs.get('nfcAuto') === '1';
+        if (nfcCred) {
+            sessionStorage.setItem('SSA_PendingNfcTap', JSON.stringify({ room: nfcRoom, cred: nfcCred, auto: nfcAuto }));
+            if (window.history && typeof window.history.replaceState === 'function') {
+                window.history.replaceState(null, '', window.location.pathname);
+            }
+        }
+    } catch {}
+
     document.getElementById('table-bookings')?.addEventListener('click', event => {
         const btn = event.target.closest('button[data-booking-action]');
         if (!btn) return;

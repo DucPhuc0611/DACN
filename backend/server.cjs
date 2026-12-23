@@ -9,20 +9,32 @@ const ai = require('./ai.cjs');
 const mailer = require('./mailer.cjs');
 const minifier = require('./asset-minifier.cjs');
 
-const NFC_SECRET = process.env.SSA_NFC_SECRET || 'ssa-hotel-nfc-v1-secret';
+let cachedNfcSecret = '';
 
-function signNfcToken({ bookingId, room, identity, physicalUid }) {
+function getNfcSecret() {
+    if (cachedNfcSecret) return cachedNfcSecret;
+    const fromEnv = String(process.env.SSA_NFC_SECRET || '').trim();
+    cachedNfcSecret = fromEnv || db.getOrCreateServerSecret('nfc_hmac_secret');
+    return cachedNfcSecret;
+}
+
+const todayVnStr = () => new Date(Date.now() + 7 * 60 * 60 * 1000).toISOString().slice(0, 10);
+
+function signNfcToken({ bookingId, room, identity, physicalUid, mode }) {
     const cleanRoom = String(room || '').trim().toUpperCase();
     const cleanId = String(identity || '').trim();
     const cleanUid = String(physicalUid || '').replace(/[^A-Za-z0-9:_-]/g, '').slice(0, 64);
-    const mac = crypto.createHmac('sha256', NFC_SECRET)
+    const mac = crypto.createHmac('sha256', getNfcSecret())
         .update(`${bookingId}|${cleanRoom}|${cleanId}|${cleanUid}`)
         .digest('hex')
         .toUpperCase();
+    const resolvedMode = cleanUid
+        ? 'web-nfc'
+        : (mode === 'ios-ndef' ? 'ios-ndef' : 'cccd-token');
     return {
         token: `NFC-${cleanRoom}-${mac.slice(0, 12)}`,
         uid: cleanUid || `CCCD-${mac.slice(12, 20)}`,
-        mode: cleanUid ? 'web-nfc' : 'cccd-token',
+        mode: resolvedMode,
         cccdLast4: cleanId.slice(-4),
         room: cleanRoom
     };
@@ -1492,7 +1504,7 @@ const server = http.createServer(async (req, res) => {
     }
 
     // =========================================================
-    // NFC ROOM KEY (CCCD -> NFC BINDING & DOOR VERIFICATION)
+    // NFC ROOM KEY (CCCD -> NFC BINDING & DOOR VERIFICATION — Android + iOS)
     // =========================================================
     if (pathname === '/api/nfc/issue' && req.method === 'POST') {
         const sessions = getSessions(req);
@@ -1501,10 +1513,21 @@ const server = http.createServer(async (req, res) => {
             return;
         }
         if (!['admin', 'letan', 'truongca'].includes(sessions.staff.role)) {
+            db.recordSecurityEvent({
+                event: 'RBAC_DENIED_403',
+                severity: 'medium',
+                ip: clientIp,
+                scope: 'admin',
+                userId: sessions.staff.userId,
+                role: sessions.staff.role,
+                path: pathname,
+                status: 403,
+                detail: 'Cấp khóa phòng NFC từ CCCD không đúng vai trò.'
+            });
             sendJson(req, res, 403, { error: 'Chỉ Lễ tân, Trưởng ca hoặc Admin mới được cấp khóa phòng NFC từ CCCD.' });
             return;
         }
-        const limit = sec.consumeRateLimit('nfc-issue', sessions.staff.userId || sec.getClientIp(req), 30);
+        const limit = sec.consumeRateLimit('nfc-issue', sessions.staff.userId || clientIp, 30);
         if (!limit.allowed) {
             sendJson(req, res, 429, { error: `Quá nhiều lượt cấp khóa NFC. Thử lại sau ${limit.retryAfterSec} giây.` });
             return;
@@ -1515,14 +1538,15 @@ const server = http.createServer(async (req, res) => {
             const room = String(body?.room || '').trim().toUpperCase();
             const identity = String(body?.identity || '').trim();
             const physicalUid = String(body?.physicalUid || '').trim();
-            if (!room || identity.length < 4 || identity.length > 30) {
+            const mode = String(body?.mode || '').trim();
+            if (!room || !/^[A-Za-z0-9_-]{2,16}$/.test(room) || identity.length < 4 || identity.length > 30) {
                 sendJson(req, res, 400, { error: 'Thiếu mã phòng hoặc số giấy tờ CCCD/Hộ chiếu không hợp lệ (4–30 ký tự).' });
                 return;
             }
-            const issued = signNfcToken({ bookingId, room, identity, physicalUid });
+            const issued = signNfcToken({ bookingId, room, identity, physicalUid, mode });
             sendJson(req, res, 200, issued);
         } catch (err) {
-            sendJson(req, res, err.statusCode || 400, { error: err.message });
+            sendJson(req, res, err.statusCode || 400, { error: safeErrorMessage(err) });
         }
         return;
     }
@@ -1533,7 +1557,22 @@ const server = http.createServer(async (req, res) => {
             sendJson(req, res, 401, { error: 'Cần đăng nhập nhân viên để kiểm tra đầu đọc khóa cửa NFC.' });
             return;
         }
-        const limit = sec.consumeRateLimit('nfc-verify', sessions.staff.userId || sec.getClientIp(req), 60);
+        if (!['admin', 'letan', 'truongca', 'kiemtoan'].includes(sessions.staff.role)) {
+            db.recordSecurityEvent({
+                event: 'RBAC_DENIED_403',
+                severity: 'medium',
+                ip: clientIp,
+                scope: 'admin',
+                userId: sessions.staff.userId,
+                role: sessions.staff.role,
+                path: pathname,
+                status: 403,
+                detail: 'Sử dụng đầu đọc khóa cửa NFC không đúng vai trò.'
+            });
+            sendJson(req, res, 403, { error: 'Chỉ Lễ tân, Trưởng ca, Kiểm toán hoặc Admin được kiểm tra đầu đọc khóa cửa NFC.' });
+            return;
+        }
+        const limit = sec.consumeRateLimit('nfc-verify', sessions.staff.userId || clientIp, 60);
         if (!limit.allowed) {
             sendJson(req, res, 429, { error: `Quá nhiều lượt quẹt thẻ. Thử lại sau ${limit.retryAfterSec} giây.` });
             return;
@@ -1549,7 +1588,7 @@ const server = http.createServer(async (req, res) => {
 
             const state = buildAiState();
             const credLower = credential.toLowerCase();
-            const businessDate = String(state.extra?.businessDate || new Date().toISOString().slice(0, 10));
+            const businessDate = String(state.extra?.businessDate || todayVnStr());
             const customerMap = new Map((state.customers || []).map(c => [c.MaKH, c.HoTen || c.MaKH]));
 
             const matchesBooking = b => {
@@ -1563,16 +1602,28 @@ const server = http.createServer(async (req, res) => {
                 return candidates.includes(credLower);
             };
 
-            const stayingHit = (state.bookings || []).find(b => b.TrangThai === 'Đã nhận phòng' && matchesBooking(b));
-            const closedHit = !stayingHit
-                ? (state.bookings || []).slice().reverse().find(b => b.TrangThai === 'Đã trả phòng' && matchesBooking(b))
-                : null;
-            const revokedByNfc = !stayingHit && !closedHit
-                ? (state.bookings || []).slice().reverse().find(b =>
+            // Ưu tiên khớp đúng phòng targetRoom khi cùng 1 khách dùng 1 CCCD đặt nhiều phòng
+            const stayingMatches = (state.bookings || []).filter(b => b.TrangThai === 'Đã nhận phòng' && matchesBooking(b));
+            const stayingHit = stayingMatches.find(b => String(b.MaPhong || '').toUpperCase() === targetRoom)
+                || stayingMatches[0]
+                || null;
+
+            const closedMatches = !stayingHit
+                ? (state.bookings || []).slice().reverse().filter(b => b.TrangThai === 'Đã trả phòng' && matchesBooking(b))
+                : [];
+            const closedHit = closedMatches.find(b => String(b.MaPhong || '').toUpperCase() === targetRoom)
+                || closedMatches[0]
+                || null;
+
+            const revokedMatches = !stayingHit && !closedHit
+                ? (state.bookings || []).slice().reverse().filter(b =>
                     b.NfcCard && !b.NfcCard.active &&
                     [b.NfcCard.token, b.NfcCard.uid, b.GiayTo].filter(Boolean).map(v => String(v).trim().toLowerCase()).includes(credLower)
                 )
-                : null;
+                : [];
+            const revokedByNfc = revokedMatches.find(b => String(b.MaPhong || '').toUpperCase() === targetRoom)
+                || revokedMatches[0]
+                || null;
 
             let granted = false;
             let reasonCode = 'DENIED_UNREGISTERED';
@@ -1615,6 +1666,20 @@ const server = http.createServer(async (req, res) => {
                 checkedBy: sessions.staff.userId || ''
             });
 
+            if (!granted) {
+                db.recordSecurityEvent({
+                    event: 'NFC_ACCESS_DENIED',
+                    severity: (reasonCode === 'DENIED_WRONG_ROOM' || reasonCode === 'DENIED_REVOKED') ? 'high' : 'medium',
+                    ip: clientIp,
+                    scope: 'admin',
+                    userId: sessions.staff.userId,
+                    role: sessions.staff.role,
+                    path: pathname,
+                    status: 403,
+                    detail: message
+                });
+            }
+
             sendJson(req, res, 200, {
                 granted,
                 reasonCode,
@@ -1627,7 +1692,7 @@ const server = http.createServer(async (req, res) => {
                 logEntry
             });
         } catch (err) {
-            sendJson(req, res, err.statusCode || 400, { error: err.message });
+            sendJson(req, res, err.statusCode || 400, { error: safeErrorMessage(err) });
         }
         return;
     }
