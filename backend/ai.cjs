@@ -11,12 +11,12 @@ function getApiKey() {
 }
 
 function getModelName() {
-    return String(process.env.GEMINI_MODEL || 'gemini-2.5-flash').trim();
+    return String(process.env.GEMINI_MODEL || 'gemini-flash-lite-latest').trim();
 }
 
 function getCandidateModels() {
     const preferred = String(process.env.GEMINI_MODEL || '').trim();
-    const defaults = ['gemini-2.5-flash', 'gemini-2.5-flash-lite', 'gemini-2.0-flash', 'gemini-flash-latest'];
+    const defaults = ['gemini-flash-lite-latest', 'gemini-flash-latest', 'gemini-2.0-flash'];
     const list = preferred ? [preferred, ...defaults] : defaults;
     return Array.from(new Set(list.filter(Boolean)));
 }
@@ -431,6 +431,20 @@ function buildOperationalSnapshot(state) {
         });
     }
 
+    // 10. An ninh khóa cửa NFC từ CCCD
+    const nfcLogs = Array.isArray(extra.nfcLogs) ? extra.nfcLogs : [];
+    const deniedNfc = nfcLogs.filter(x => x && x.result === 'DENIED');
+    if (deniedNfc.length >= 1) {
+        alerts.push({
+            id: 'MON-NFC-SECURITY',
+            category: 'An ninh khóa NFC',
+            severity: deniedNfc.length >= 2 ? 'high' : 'medium',
+            title: `Phát hiện ${deniedNfc.length} lần quẹt thẻ CCCD/NFC bị từ chối mở cửa`,
+            detail: deniedNfc.slice(-3).map(x => `Phòng ${x.room}: ${x.reason || x.reasonCode}`).join('; '),
+            action: 'Kiểm tra camera hành lang và xác minh khách sử dụng thẻ CCCD đúng phòng.'
+        });
+    }
+
     // Tính điểm sức khỏe vận hành
     const penalty = alerts.reduce((sum, a) => sum + (a.severity === 'high' ? 18 : a.severity === 'medium' ? 10 : 4), 0);
     const healthScore = Math.max(15, 100 - penalty);
@@ -450,7 +464,8 @@ function buildOperationalSnapshot(state) {
         pendingOrders: pendingOrders.length,
         openIncidents: openIncidents.length,
         lockedReports: reports.length,
-        blockerCount
+        blockerCount,
+        deniedNfcAttempts: deniedNfc.length
     };
 
     return { healthScore, riskLevel, metrics, alerts };

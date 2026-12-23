@@ -7,6 +7,7 @@ const groupNames = {
     stay: 'Điều chỉnh lưu trú',
     service: 'POS & Minibar',
     rooms: 'Buồng phòng / kỹ thuật',
+    nfc: 'Khóa cửa NFC',
     checkout: 'Trả phòng / tất toán',
     audit: 'Kiểm toán & báo cáo'
 };
@@ -127,14 +128,28 @@ function pmsCheckInForm(bid) {
         <form class="pms-form">
             <div class="pms-error" hidden role="alert"></div>
             <input type="hidden" name="ocrUsed" id="ci-ocr-used" value="0">
+            <input type="hidden" name="nfcMode" id="ci-nfc-mode" value="cccd-token">
+            <input type="hidden" name="nfcUid" id="ci-nfc-uid" value="">
             <label>Số giấy tờ tùy thân (CCCD / Hộ chiếu) *
                 <input name="identity" id="ci-identity" type="text" required value="${esc(customer?.SoGiayTo || '')}" placeholder="Ví dụ: 079205001720">
             </label>
             <label>Quốc tịch *
                 <input name="nationality" id="ci-nationality" type="text" required value="Việt Nam">
             </label>
+            <div class="pms-nfc-box">
+                <label style="display:flex;align-items:center;gap:8px;cursor:pointer;font-weight:600;color:#1f332b;">
+                    <input name="nfcEnabled" id="ci-nfc-enabled" type="checkbox" checked value="yes">
+                    <span>Biến CCCD thành khóa phòng NFC (tự động cấp sau khi quét OCR)</span>
+                </label>
+                <p>Chip CCCD chỉ đọc (Read-Only) nên hệ thống ánh xạ mã chip / số CCCD thành <strong>NFC Key Token</strong> ký HMAC-SHA256 trên máy chủ. Tự chuyển quyền khi đổi phòng và vô hiệu hóa ngay khi trả phòng.</p>
+                <div class="pms-actions" style="margin:0;">
+                    <button type="button" class="pms-btn" id="btn-read-web-nfc">Quẹt chip CCCD (Android NFC)</button>
+                    <button type="button" class="pms-btn primary" id="btn-issue-nfc">Cấp mã khóa NFC từ CCCD</button>
+                </div>
+                <p id="nfc-issue-status" style="color:#1d6342;font-weight:500;" hidden></p>
+            </div>
             <label>Mã thẻ / quyền mở phòng đã cấp *
-                <input name="key" type="text" required value="KEY-${esc(b.MaPhong)}-${String(Date.now()).slice(-4)}">
+                <input name="key" id="ci-key" type="text" required value="KEY-${esc(b.MaPhong)}-${String(Date.now()).slice(-4)}">
             </label>
             <label style="display:flex;align-items:center;gap:8px;cursor:pointer;">
                 <input name="luggage" type="checkbox" checked value="yes">
@@ -243,6 +258,65 @@ function pmsCheckInForm(bid) {
         matchEl.hidden = true;
     };
 
+    const nfcStatusEl = dialog.querySelector('#nfc-issue-status');
+
+    const issueNfcKeyFromCccd = async (physicalUid = '') => {
+        const identityVal = dialog.querySelector('#ci-identity').value.trim();
+        if (identityVal.length < 4) {
+            nfcStatusEl.hidden = false;
+            nfcStatusEl.style.color = '#9c2b23';
+            nfcStatusEl.textContent = 'Vui lòng quét OCR hoặc nhập số CCCD/Hộ chiếu (tối thiểu 4 ký tự) trước khi cấp khóa NFC.';
+            return;
+        }
+        nfcStatusEl.hidden = false;
+        nfcStatusEl.style.color = '#5c655f';
+        nfcStatusEl.textContent = 'Đang ký HMAC-SHA256 để gắn khóa NFC từ CCCD...';
+        try {
+            const res = await fetch('/api/nfc/issue', {
+                method: 'POST',
+                credentials: 'same-origin',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ bookingId: bid, room: b.MaPhong, identity: identityVal, physicalUid })
+            });
+            const nfcData = await res.json().catch(() => ({}));
+            if (!res.ok) throw new Error(nfcData.error || 'Không thể cấp khóa phòng NFC.');
+            dialog.querySelector('#ci-key').value = nfcData.token;
+            dialog.querySelector('#ci-nfc-mode').value = nfcData.mode;
+            dialog.querySelector('#ci-nfc-uid').value = nfcData.uid;
+            dialog.querySelector('#ci-nfc-enabled').checked = true;
+            nfcStatusEl.style.color = '#1d6342';
+            nfcStatusEl.textContent = `Đã gắn khóa NFC (${nfcData.mode === 'web-nfc' ? 'Chip Web NFC' : 'Token CCCD'}) cho phòng ${nfcData.room}: ${nfcData.token} · UID: ${nfcData.uid}.`;
+        } catch (err) {
+            nfcStatusEl.style.color = '#9c2b23';
+            nfcStatusEl.textContent = err.message;
+        }
+    };
+
+    dialog.querySelector('#btn-issue-nfc').onclick = () => issueNfcKeyFromCccd(dialog.querySelector('#ci-nfc-uid').value);
+
+    dialog.querySelector('#btn-read-web-nfc').onclick = async () => {
+        if (!('NDEFReader' in window)) {
+            nfcStatusEl.hidden = false;
+            nfcStatusEl.style.color = '#8b6d43';
+            nfcStatusEl.textContent = 'Trình duyệt hiện tại không hỗ trợ Web NFC (cần Chrome trên Android). Bạn hãy bấm "Cấp mã khóa NFC từ CCCD" để tạo Token HMAC-SHA256.';
+            return;
+        }
+        try {
+            nfcStatusEl.hidden = false;
+            nfcStatusEl.style.color = '#1f332b';
+            nfcStatusEl.textContent = 'Hãy áp sát thẻ CCCD vào mặt lưng điện thoại để đọc UID chip NFC...';
+            const reader = new NDEFReader();
+            await reader.scan();
+            reader.onreading = ev => {
+                const uid = String(ev.serialNumber || '').trim();
+                if (uid) issueNfcKeyFromCccd(uid);
+            };
+        } catch {
+            nfcStatusEl.style.color = '#9c2b23';
+            nfcStatusEl.textContent = 'Không thể khởi động đầu đọc Web NFC (cần HTTPS và cấp quyền NFC trên Android).';
+        }
+    };
+
     dialog.querySelector('#btn-run-ocr').onclick = async () => {
         if (!selectedOcrImage) {
             statusEl.hidden = false;
@@ -283,6 +357,10 @@ function pmsCheckInForm(bid) {
             matchEl.hidden = false;
             matchEl.className = data.matchStatus === 'mismatch' ? 'ai-match-warn' : 'ai-match-ok';
             matchEl.textContent = data.matchMessage || '';
+
+            if (dialog.querySelector('#ci-nfc-enabled')?.checked && dialog.querySelector('#ci-identity').value.trim().length >= 4) {
+                await issueNfcKeyFromCccd(dialog.querySelector('#ci-nfc-uid').value);
+            }
         } catch (err) {
             statusEl.style.color = '#9c2b23';
             statusEl.textContent = err.message;
@@ -304,6 +382,9 @@ function pmsCheckInForm(bid) {
                 nationality: f.nationality,
                 key: f.key,
                 ocrUsed: f.ocrUsed === '1',
+                nfcEnabled: f.nfcEnabled === 'yes',
+                nfcMode: f.nfcMode,
+                nfcUid: f.nfcUid,
                 luggage: f.luggage === 'yes',
                 luggageNote: f.luggageNote
             }));
@@ -698,6 +779,57 @@ function renderOperations() {
                 moneyLabel(i.total),
                 esc((i.payment?.method || '—') + (i.payment?.ref ? ' · ' + i.payment.ref : '')),
                 pmsButton('Xem / In', 'invoice', i.booking)
+            ]));
+    }
+
+    if (operationTab === 'nfc') {
+        const activeCards = d.bookings.filter(b => b.TrangThai === HotelPMS.S.staying);
+        const roomOpts = d.rooms.map(r => `<option value="${esc(r.MaPhong)}">${esc(r.MaPhong)} · ${esc(r.TrangThaiVeSinh)}</option>`).join('');
+        const nfcLogs = Array.isArray(d.extra.nfcLogs) ? d.extra.nfcLogs.slice().reverse().slice(0, 50) : [];
+
+        body = `<h3>Khóa cửa NFC từ CCCD &amp; Kiểm soát ra vào</h3>
+            <p class="pms-note">Liên kết trực tiếp với vòng đời lưu trú: thẻ CCCD được ánh xạ thành <strong>NFC Key Token</strong> khi nhận phòng, tự động chuyển quyền khi đổi phòng và vô hiệu hóa ngay khi trả phòng. Mọi lượt quẹt bị từ chối đều được gửi sang <strong>AI Giám sát vận hành</strong>.</p>
+            <div class="nfc-reader-panel">
+                <strong style="font-size:14px;color:#1f332b;">Đầu đọc khóa cửa NFC (Kiểm thử mở cửa phòng)</strong>
+                <div class="nfc-reader-grid">
+                    <label>Phòng cần mở
+                        <select id="nfc-verify-room">${roomOpts}</select>
+                    </label>
+                    <label>Mã khóa NFC / UID chip / Số CCCD
+                        <input id="nfc-verify-cred" type="text" placeholder="Ví dụ: NFC-P101-... hoặc 079205001720">
+                    </label>
+                    <div class="pms-actions" style="margin:0;">
+                        <button type="button" class="pms-btn" id="btn-nfc-scan-reader">Quẹt thật (Android)</button>
+                        <button type="button" class="pms-btn primary" id="btn-nfc-verify">Chạm thẻ mở cửa</button>
+                    </div>
+                </div>
+                <div id="nfc-verify-result" hidden></div>
+            </div>
+            <h4>Khóa CCCD / NFC đang hoạt động (${activeCards.length} phòng lưu trú)</h4>` +
+            pmsTable(['Phòng / Phiếu', 'Khách lưu trú', 'CCCD', 'Loại khóa', 'NFC Token / Mã thẻ', 'Thao tác'], activeCards.map(b => {
+                const c = d.customers.find(x => x.MaKH === b.MaKH);
+                const card = b.NfcCard || null;
+                const token = card?.token || b.QuyenMoPhong || '—';
+                const modeLabel = card?.mode === 'web-nfc' ? 'Chip Web NFC' : card?.active ? 'Token CCCD' : 'Thẻ từ/mã thường';
+                return [
+                    `<strong>${esc(b.MaPhong)}</strong><br><span class="pms-note">${esc(b.MaPDP)}</span>`,
+                    esc(c?.HoTen || b.MaKH),
+                    b.GiayTo ? `***${esc(String(b.GiayTo).slice(-4))}` : '—',
+                    `<span class="pms-pill ${card?.active ? 'is-ok' : ''}">${esc(modeLabel)}</span>`,
+                    `<span style="font-family:monospace;font-size:12px;">${esc(token)}</span>`,
+                    `<div class="pms-actions" style="margin:0;">
+                        <button type="button" class="pms-btn" data-nfc-fill-room="${esc(b.MaPhong)}" data-nfc-fill-cred="${esc(token)}">Nạp thẻ vào đầu đọc</button>
+                    </div>`
+                ];
+            })) +
+            `<h4>Nhật ký quẹt thẻ NFC (${nfcLogs.length} lượt gần nhất)</h4>` +
+            pmsTable(['Thời điểm', 'Phòng', 'Khách', 'Mã quẹt (đã che)', 'Kết quả', 'Chi tiết'], nfcLogs.map(l => [
+                esc(formatNgayGio(l.at)),
+                `<strong>${esc(l.room)}</strong>`,
+                esc(l.guestName || '—'),
+                `<span style="font-family:monospace;font-size:12px;">${esc(l.credentialMasked || '—')}</span>`,
+                l.result === 'GRANTED' ? '<span class="pms-pill is-ok">Mở cửa</span>' : '<span class="pms-pill is-danger">Từ chối</span>',
+                esc(l.reason || l.reasonCode || '')
             ]));
     }
 
@@ -1385,7 +1517,89 @@ async function loadAiNightAuditBrief() {
     }
 }
 
-document.addEventListener('click', e => {
+document.addEventListener('click', async e => {
+    const fillBtn = e.target.closest('[data-nfc-fill-cred]');
+    if (fillBtn) {
+        const roomEl = document.getElementById('nfc-verify-room');
+        const credEl = document.getElementById('nfc-verify-cred');
+        if (roomEl) roomEl.value = fillBtn.dataset.nfcFillRoom || '';
+        if (credEl) credEl.value = fillBtn.dataset.nfcFillCred || '';
+        return;
+    }
+    if (e.target.id === 'btn-nfc-scan-reader') {
+        const resBox = document.getElementById('nfc-verify-result');
+        if (!('NDEFReader' in window)) {
+            if (resBox) {
+                resBox.hidden = false;
+                resBox.className = 'nfc-result-deny';
+                resBox.textContent = 'Trình duyệt này không hỗ trợ Web NFC (cần Chrome trên Android). Bạn hãy bấm "Nạp thẻ vào đầu đọc" hoặc nhập mã rồi bấm "Chạm thẻ mở cửa".';
+            }
+            return;
+        }
+        try {
+            if (resBox) {
+                resBox.hidden = false;
+                resBox.className = 'ai-summary-box';
+                resBox.textContent = 'Áp sát thẻ CCCD vào điện thoại để quẹt mở cửa...';
+            }
+            const reader = new NDEFReader();
+            await reader.scan();
+            reader.onreading = ev => {
+                const uid = String(ev.serialNumber || '').trim();
+                const credEl = document.getElementById('nfc-verify-cred');
+                if (credEl && uid) {
+                    credEl.value = uid;
+                    document.getElementById('btn-nfc-verify')?.click();
+                }
+            };
+        } catch {
+            if (resBox) {
+                resBox.hidden = false;
+                resBox.className = 'nfc-result-deny';
+                resBox.textContent = 'Không thể khởi động Web NFC (cần HTTPS và quyền NFC).';
+            }
+        }
+        return;
+    }
+    if (e.target.id === 'btn-nfc-verify') {
+        const room = document.getElementById('nfc-verify-room')?.value || '';
+        const credential = document.getElementById('nfc-verify-cred')?.value.trim() || '';
+        const resBox = document.getElementById('nfc-verify-result');
+        if (!resBox) return;
+        const btn = e.target;
+        btn.disabled = true;
+        try {
+            const res = await fetch('/api/nfc/verify', {
+                method: 'POST',
+                credentials: 'same-origin',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ room, credential })
+            });
+            const data = await res.json().catch(() => ({}));
+            if (!res.ok) throw new Error(data.error || 'Lỗi xác thực đầu đọc NFC.');
+            resBox.hidden = false;
+            resBox.className = data.granted ? 'nfc-result-ok' : 'nfc-result-deny';
+            resBox.textContent = data.message || '';
+            if (window.SSASync?.refresh) await window.SSASync.refresh(false);
+            renderOperations();
+            const refreshedBox = document.getElementById('nfc-verify-result');
+            if (refreshedBox) {
+                refreshedBox.hidden = false;
+                refreshedBox.className = data.granted ? 'nfc-result-ok' : 'nfc-result-deny';
+                refreshedBox.textContent = data.message || '';
+            }
+            if (!data.granted && typeof window.loadAiMonitor === 'function') {
+                window.loadAiMonitor(true);
+            }
+        } catch (err) {
+            resBox.hidden = false;
+            resBox.className = 'nfc-result-deny';
+            resBox.textContent = err.message;
+        } finally {
+            btn.disabled = false;
+        }
+        return;
+    }
     if (e.target.id === 'btn-refresh-ai-monitor') {
         loadAiMonitor(true);
         return;

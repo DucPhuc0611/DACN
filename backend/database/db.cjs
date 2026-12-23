@@ -99,6 +99,7 @@ const SEED_DATA = () => ({
         invoices: [],
         orders: [],
         snapshots: [],
+        nfcLogs: [],
         promotions: [
             {
                 id: 'KM-SEED-1',
@@ -1036,7 +1037,8 @@ function getScopedStorage(scope, session) {
         tasks: [],
         orders: [],
         snapshots: [],
-        supplies: []
+        supplies: [],
+        nfcLogs: []
     };
 
     const safeVouchers = (myId && userVouchers && typeof userVouchers === 'object' && userVouchers[myId])
@@ -1338,6 +1340,11 @@ function updateScopedStorage(updates, scope, session) {
 
                 if (Object.prototype.hasOwnProperty.call(incoming, 'logs') && !deepEqualJson(incoming.logs, existing.logs)) {
                     next.logs = mergeAppendOnly(existing.logs, incoming.logs, 'id');
+                    wfMutated = true;
+                }
+
+                if (Object.prototype.hasOwnProperty.call(incoming, 'nfcLogs') && !deepEqualJson(incoming.nfcLogs, existing.nfcLogs)) {
+                    next.nfcLogs = mergeAppendOnly(existing.nfcLogs, incoming.nfcLogs, 'id');
                     wfMutated = true;
                 }
 
@@ -1851,12 +1858,28 @@ function getRelationalSummary() {
     return { dbFile: path.basename(DB_FILE), sqlServer: MSSQL_SERVER, sqlDatabase: 'SSA_Hotel_PMS', version: stateVersion, tables: result };
 }
 
+function appendNfcAccessLog(entry) {
+    openDB();
+    const extra = parseKey('SSA_Workflows_v1', {}) || {};
+    extra.nfcLogs = Array.isArray(extra.nfcLogs) ? extra.nfcLogs : [];
+    extra.nfcLogs.push(entry);
+    if (extra.nfcLogs.length > 500) {
+        extra.nfcLogs = extra.nfcLogs.slice(-500);
+    }
+    const now = new Date().toISOString();
+    db.prepare('INSERT OR REPLACE INTO HeThongLuuTru (Khoa, GiaTriJson, CapNhatLuc) VALUES (?, ?, ?)')
+        .run('SSA_Workflows_v1', JSON.stringify(extra), now);
+    stateVersion += 1;
+    return entry;
+}
+
 module.exports = {
     openDB,
     getAllStorage,
     getScopedStorage,
     updateStorage,
     updateScopedStorage,
+    appendNfcAccessLog,
     resetToSeed,
     getRelationalSummary,
     createSession,

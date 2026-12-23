@@ -123,6 +123,7 @@
             data.extra.supplies ||= [];
             data.extra.orders ||= [];
             data.extra.snapshots ||= [];
+            data.extra.nfcLogs ||= [];
             return data;
         }
 
@@ -533,6 +534,15 @@
                 lastError: ''
             };
             b.QuyenMoPhong = text(p.key, 'mã thẻ/quyền mở phòng');
+            b.NfcCard = p.nfcEnabled ? {
+                mode: p.nfcMode === 'web-nfc' ? 'web-nfc' : 'cccd-token',
+                uid: String(p.nfcUid || '').trim().slice(0, 64),
+                token: b.QuyenMoPhong,
+                room: r.MaPhong,
+                cccdLast4: String(b.GiayTo || '').slice(-4),
+                issuedAt: clock().toISOString(),
+                active: true
+            } : null;
             b.TrangThai = S.staying;
             b.NgayCheckIn = clock().toISOString();
             b.LichGia = schedule(b);
@@ -599,6 +609,14 @@
             b.DonGia = rate;
             b.TongTienDuKien = roomTotal(b);
             b.QuyenMoPhong = text(p.key, 'quyền mở phòng mới');
+            if (b.NfcCard && b.NfcCard.active) {
+                b.NfcCard = {
+                    ...b.NfcCard,
+                    room: p.room,
+                    token: b.QuyenMoPhong,
+                    updatedAt: clock().toISOString()
+                };
+            }
             b.KiemPhong = null;
             old.TrangThaiVeSinh = S.dirty;
             old.DND = false;
@@ -918,6 +936,13 @@
             b.TrangThai = S.closed;
             b.NgayCheckOut = clock().toISOString();
             b.QuyenMoPhong = null;
+            if (b.NfcCard) {
+                b.NfcCard = {
+                    ...b.NfcCard,
+                    active: false,
+                    revokedAt: clock().toISOString()
+                };
+            }
             const r = room(d, b.MaPhong);
             r.TrangThaiVeSinh = S.dirty;
             r.DND = false;
