@@ -13,3 +13,5 @@ backend/database/live_data_sqlserver.sql
 !.env.example
 backups/
 *.bak
+ios-nfc-app/node_modules/
+ios-nfc-app/ios/

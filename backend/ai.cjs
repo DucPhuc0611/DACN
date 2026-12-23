@@ -146,7 +146,7 @@ async function discoverAvailableFlashModels(apiKey) {
 
 function shouldDisableThinking(model) {
     const m = String(model || '').toLowerCase();
-    return (m.includes('2.5') || m.includes('3.') || m.includes('flash-latest') || m.includes('flash-lite')) && !m.includes('pro');
+    return m.includes('2.5') && !m.includes('pro') && !m.includes('lite');
 }
 
 async function invokeSingleModel({ apiKey, model, systemInstruction, parts, temperature, disableThinking }) {
@@ -202,12 +202,12 @@ async function callGeminiJson({ systemInstruction, parts, temperature = 0.2 }) {
             try {
                 const useNoThink = shouldDisableThinking(model);
                 let out = await invokeSingleModel({ apiKey, model, systemInstruction, parts, temperature, disableThinking: useNoThink });
-                if (!out.ok && useNoThink && out.status === 400 && /thinking|unknown name/i.test(out.error)) {
+                if (!out.ok && useNoThink && out.status === 400 && !/api[_ ]?key/i.test(out.error)) {
                     out = await invokeSingleModel({ apiKey, model, systemInstruction, parts, temperature, disableThinking: false });
                 }
                 if (out.ok) return out;
                 errors.push(`${model}:${out.error}`);
-                if ((out.status === 400 && /api[_ ]?key|invalid/i.test(out.error)) || out.status === 401 || out.status === 403) {
+                if ((out.status === 400 && /api[_ ]?key|api key not valid/i.test(out.error)) || out.status === 401 || out.status === 403) {
                     authBlocked = true;
                     break;
                 }

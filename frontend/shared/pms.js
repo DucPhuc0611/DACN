@@ -535,7 +535,7 @@
             };
             b.QuyenMoPhong = text(p.key, 'mã thẻ/quyền mở phòng');
             b.NfcCard = p.nfcEnabled ? {
-                mode: ['web-nfc', 'ios-ndef'].includes(p.nfcMode) ? p.nfcMode : 'cccd-token',
+                mode: ['web-nfc', 'ios-corenfc', 'ios-ndef'].includes(p.nfcMode) ? p.nfcMode : 'cccd-token',
                 uid: String(p.nfcUid || '').trim().slice(0, 64),
                 token: b.QuyenMoPhong,
                 room: r.MaPhong,
@@ -615,7 +615,7 @@
                     room: p.room,
                     token: b.QuyenMoPhong,
                     uid: p.nfcUid ? String(p.nfcUid).trim().slice(0, 64) : b.NfcCard.uid,
-                    mode: ['web-nfc', 'ios-ndef', 'cccd-token'].includes(p.nfcMode) ? p.nfcMode : b.NfcCard.mode,
+                    mode: ['web-nfc', 'ios-corenfc', 'ios-ndef', 'cccd-token'].includes(p.nfcMode) ? p.nfcMode : b.NfcCard.mode,
                     updatedAt: clock().toISOString()
                 };
             }

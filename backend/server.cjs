@@ -29,7 +29,7 @@ function signNfcToken({ bookingId, room, identity, physicalUid, mode }) {
         .digest('hex')
         .toUpperCase();
     const resolvedMode = cleanUid
-        ? 'web-nfc'
+        ? (mode === 'ios-corenfc' ? 'ios-corenfc' : 'web-nfc')
         : (mode === 'ios-ndef' ? 'ios-ndef' : 'cccd-token');
     return {
         token: `NFC-${cleanRoom}-${mac.slice(0, 12)}`,
@@ -1467,7 +1467,8 @@ const server = http.createServer(async (req, res) => {
             sendJson(req, res, 401, { error: 'Cần đăng nhập lễ tân/quản trị để dùng AI OCR.' });
             return;
         }
-        if (!['admin', 'letan', 'truongca'].includes(sessions.staff.role)) {
+        const staffRole = String(sessions.staff.role || '').trim().toLowerCase();
+        if (!['admin', 'letan', 'truongca'].includes(staffRole)) {
             db.recordSecurityEvent({
                 event: 'RBAC_DENIED_403',
                 severity: 'medium',
@@ -1512,7 +1513,8 @@ const server = http.createServer(async (req, res) => {
             sendJson(req, res, 401, { error: 'Cần đăng nhập lễ tân/quản trị để cấp khóa phòng NFC.' });
             return;
         }
-        if (!['admin', 'letan', 'truongca'].includes(sessions.staff.role)) {
+        const staffRole = String(sessions.staff.role || '').trim().toLowerCase();
+        if (!['admin', 'letan', 'truongca'].includes(staffRole)) {
             db.recordSecurityEvent({
                 event: 'RBAC_DENIED_403',
                 severity: 'medium',
@@ -1557,7 +1559,8 @@ const server = http.createServer(async (req, res) => {
             sendJson(req, res, 401, { error: 'Cần đăng nhập nhân viên để kiểm tra đầu đọc khóa cửa NFC.' });
             return;
         }
-        if (!['admin', 'letan', 'truongca', 'kiemtoan'].includes(sessions.staff.role)) {
+        const staffRole = String(sessions.staff.role || '').trim().toLowerCase();
+        if (!['admin', 'letan', 'truongca', 'kiemtoan'].includes(staffRole)) {
             db.recordSecurityEvent({
                 event: 'RBAC_DENIED_403',
                 severity: 'medium',

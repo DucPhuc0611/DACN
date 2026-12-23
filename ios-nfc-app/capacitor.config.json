@@ -1,0 +1,17 @@
+{
+  "appId": "vn.id.ssahotel.pms",
+  "appName": "SSA Hotel PMS",
+  "webDir": "www",
+  "server": {
+    "url": "https://ssahotel.id.vn/admin",
+    "cleartext": false,
+    "allowNavigation": [
+      "ssahotel.id.vn",
+      "*.ssahotel.id.vn"
+    ]
+  },
+  "ios": {
+    "contentInset": "automatic",
+    "allowsLinkPreview": false
+  }
+}
