@@ -122,11 +122,10 @@ async function detectCccdFromQr(imgEl) {
 }
 
 function nfcModeDisplay(card) {
-    if (!card || !card.active) return 'Thẻ từ/mã thường';
-    if (card.mode === 'ios-corenfc') return 'Chip iOS CoreNFC';
-    if (card.mode === 'web-nfc') return 'Chip Web NFC';
-    if (card.mode === 'ios-ndef') return 'NFC iOS / NDEF';
-    return 'Token CCCD';
+    if (!card || !card.active) return 'Thẻ phòng thường';
+    if (card.mode === 'ios-corenfc' || card.mode === 'web-nfc') return 'Thẻ chip NFC';
+    if (card.mode === 'ios-ndef') return 'Thẻ chạm NFC';
+    return 'Khóa CCCD';
 }
 
 function pmsButton(label, action, id = '', permission = '', extraClass = '') {
@@ -247,13 +246,13 @@ function pmsCheckInForm(bid) {
             <div class="pms-nfc-box">
                 <label style="display:flex;align-items:center;gap:8px;cursor:pointer;font-weight:600;color:#1f332b;">
                     <input name="nfcEnabled" id="ci-nfc-enabled" type="checkbox" checked value="yes">
-                    <span>Biến CCCD thành khóa phòng NFC (tự động ký HMAC-SHA256 khi nhận phòng)</span>
+                    <span>Biến CCCD thành khóa phòng NFC (tự động kích hoạt khi nhận phòng)</span>
                 </label>
-                <p>Chip CCCD chỉ đọc (Read-Only) nên máy chủ ánh xạ UID chip / số CCCD thành <strong>NFC Key Token</strong> ký HMAC-SHA256. Hỗ trợ <strong>iOS CoreNFC (App iPhone)</strong>, <strong>Web NFC (Android)</strong> và <strong>Link NDEF / Phím tắt (Safari iOS)</strong>.</p>
+                <p>Hệ thống liên kết thẻ CCCD với khóa cửa phòng điện tử, tự động chuyển quyền khi đổi phòng và vô hiệu hóa ngay khi trả phòng.</p>
                 <div class="pms-actions" style="margin:0;">
-                    <button type="button" class="pms-btn" id="btn-read-web-nfc">${getNativeIosNfc() ? 'Quẹt chip CCCD (iOS CoreNFC)' : hasWebNfc ? 'Quẹt chip CCCD (Android NFC)' : 'Quẹt chip CCCD (iOS App / Android)'}</button>
-                    <button type="button" class="pms-btn primary" id="btn-issue-nfc">Cấp mã khóa NFC từ CCCD</button>
-                    <button type="button" class="pms-btn" id="btn-copy-ci-nfc-url" hidden>${(getNativeIosNfc() || hasWebNfc) ? 'Ghi thẻ NDEF / Chép link iOS' : 'Chép link NFC (iOS)'}</button>
+                    <button type="button" class="pms-btn" id="btn-read-web-nfc">Quẹt thẻ NFC / CCCD</button>
+                    <button type="button" class="pms-btn primary" id="btn-issue-nfc">Cấp khóa NFC từ CCCD</button>
+                    <button type="button" class="pms-btn" id="btn-copy-ci-nfc-url" hidden>${(getNativeIosNfc() || hasWebNfc) ? 'Ghi thẻ phòng NFC' : 'Sao chép liên kết khóa'}</button>
                 </div>
                 <p id="nfc-issue-status" style="color:#1d6342;font-weight:500;" hidden></p>
             </div>
@@ -400,7 +399,7 @@ function pmsCheckInForm(bid) {
         }
         nfcStatusEl.hidden = false;
         nfcStatusEl.style.color = '#5c655f';
-        nfcStatusEl.textContent = 'Đang ký HMAC-SHA256 để gắn khóa NFC từ CCCD...';
+        nfcStatusEl.textContent = 'Đang cấp mã khóa phòng NFC từ CCCD...';
         try {
             const reqMode = forcedMode || (cleanUid ? (getNativeIosNfc() ? 'ios-corenfc' : 'web-nfc') : (isIosDevice && !hasWebNfc ? 'ios-ndef' : 'cccd-token'));
             const res = await fetch('/api/nfc/issue', {
@@ -419,8 +418,8 @@ function pmsCheckInForm(bid) {
             lastIssuedToken = nfcData.token;
             if (copyCiNfcBtn) copyCiNfcBtn.hidden = false;
             nfcStatusEl.style.color = '#1d6342';
-            const modeText = nfcData.mode === 'ios-corenfc' ? 'Chip iOS CoreNFC' : nfcData.mode === 'web-nfc' ? 'Chip Web NFC' : nfcData.mode === 'ios-ndef' ? 'NFC iOS / NDEF' : 'Token CCCD';
-            nfcStatusEl.textContent = `Đã gắn khóa NFC (${modeText}) cho phòng ${nfcData.room}: ${nfcData.token} · UID: ${nfcData.uid}.`;
+            const modeText = nfcModeDisplay({ active: true, mode: nfcData.mode });
+            nfcStatusEl.textContent = `Đã cấp khóa phòng NFC (${modeText}) cho phòng ${nfcData.room}: ${nfcData.token}.`;
             return nfcData;
         } catch (err) {
             nfcStatusEl.style.color = '#9c2b23';
@@ -446,10 +445,10 @@ function pmsCheckInForm(bid) {
                 try {
                     nfcStatusEl.hidden = false;
                     nfcStatusEl.style.color = '#1f332b';
-                    nfcStatusEl.textContent = 'Đang bật CoreNFC iOS — áp sát thẻ NTAG trắng vào đỉnh iPhone để ghi URL khóa phòng...';
-                    await iosNfc.writeNdefUrl({ url, message: `Áp sát thẻ NFC trắng vào đỉnh iPhone để ghi khóa phòng ${b.MaPhong}` });
+                    nfcStatusEl.textContent = 'Áp sát thẻ NFC trắng vào đỉnh điện thoại để ghi khóa phòng...';
+                    await iosNfc.writeNdefUrl({ url, message: `Áp sát thẻ NFC vào đỉnh điện thoại để ghi khóa phòng ${b.MaPhong}` });
                     nfcStatusEl.style.color = '#1d6342';
-                    nfcStatusEl.textContent = `Đã ghi thẻ NFC cho phòng ${b.MaPhong} bằng iOS CoreNFC! Chạm iPhone/Android vào thẻ là mở thẳng đầu đọc.`;
+                    nfcStatusEl.textContent = `Đã ghi khóa phòng ${b.MaPhong} lên thẻ NFC thành công.`;
                     return;
                 } catch (err) {
                     if (err && /cancel|hủy/i.test(String(err.message || ''))) {
@@ -464,10 +463,10 @@ function pmsCheckInForm(bid) {
                     const writer = new NDEFReader();
                     nfcStatusEl.hidden = false;
                     nfcStatusEl.style.color = '#1f332b';
-                    nfcStatusEl.textContent = 'Áp sát thẻ NFC trắng vào mặt lưng Android để ghi URL chạm mở cửa (chạy được trên cả iPhone)...';
+                    nfcStatusEl.textContent = 'Áp sát thẻ NFC trắng vào mặt lưng điện thoại để ghi khóa phòng...';
                     await writer.write({ records: [{ recordType: 'url', data: url }] });
                     nfcStatusEl.style.color = '#1d6342';
-                    nfcStatusEl.textContent = `Đã ghi URL NFC lên thẻ cho phòng ${b.MaPhong}! Cả iPhone và Android chạm thẻ đều mở thẳng đầu đọc.`;
+                    nfcStatusEl.textContent = `Đã ghi khóa phòng ${b.MaPhong} lên thẻ NFC thành công.`;
                     return;
                 } catch {}
             }
@@ -475,8 +474,8 @@ function pmsCheckInForm(bid) {
             nfcStatusEl.hidden = false;
             nfcStatusEl.style.color = copied ? '#1d6342' : '#8b6d43';
             nfcStatusEl.textContent = copied
-                ? `Đã sao chép link NFC iOS (${b.MaPhong}). Dán vào iOS Phím tắt (Shortcuts) → Tự động hóa NFC hoặc ghi URL bằng app NFC Tools.`
-                : `Link NFC iOS: ${url}`;
+                ? `Đã sao chép liên kết khóa phòng ${b.MaPhong}.`
+                : `Liên kết khóa phòng ${b.MaPhong}: ${url}`;
         };
     }
 
@@ -486,23 +485,23 @@ function pmsCheckInForm(bid) {
             try {
                 nfcStatusEl.hidden = false;
                 nfcStatusEl.style.color = '#1f332b';
-                nfcStatusEl.textContent = 'Đang mở hộp thoại CoreNFC của iPhone — áp sát thẻ CCCD gắn chip vào đỉnh iPhone...';
+                nfcStatusEl.textContent = 'Áp sát thẻ CCCD hoặc thẻ phòng NFC vào đỉnh điện thoại...';
                 const tag = await iosNfc.scanTag({
-                    message: `Áp sát thẻ CCCD gắn chip vào đỉnh iPhone để gắn khóa phòng ${b.MaPhong}`
+                    message: `Áp sát thẻ CCCD hoặc thẻ phòng NFC vào đỉnh điện thoại cho phòng ${b.MaPhong}`
                 });
                 const uid = String(tag?.uid || '').trim();
-                if (!uid) throw new Error('Không đọc được mã UID từ chip thẻ NFC.');
+                if (!uid) throw new Error('Không đọc được mã từ thẻ NFC.');
                 await issueNfcKeyFromCccd(uid, 'ios-corenfc');
             } catch (err) {
                 nfcStatusEl.style.color = '#9c2b23';
-                nfcStatusEl.textContent = err?.message || 'Không thể đọc chip CCCD qua iOS CoreNFC.';
+                nfcStatusEl.textContent = err?.message || 'Không thể đọc thẻ NFC.';
             }
             return;
         }
         if (!hasWebNfc) {
             nfcStatusEl.hidden = false;
             nfcStatusEl.style.color = '#8b6d43';
-            nfcStatusEl.textContent = 'Trình duyệt Safari/Chrome trên iOS không mở API Web NFC. Để quẹt chip CCCD trực tiếp trên iPhone, hãy mở bằng App iOS SSA Hotel PMS (CoreNFC), hoặc bấm "Cấp mã khóa NFC từ CCCD" rồi chép link NFC iOS.';
+            nfcStatusEl.textContent = 'Trình duyệt hiện tại chưa hỗ trợ đầu đọc thẻ trực tiếp. Vui lòng nhập hoặc quét CCCD rồi bấm "Cấp khóa NFC từ CCCD".';
             return;
         }
         try {
@@ -510,7 +509,7 @@ function pmsCheckInForm(bid) {
             activeNfcAbort = new AbortController();
             nfcStatusEl.hidden = false;
             nfcStatusEl.style.color = '#1f332b';
-            nfcStatusEl.textContent = 'Hãy áp sát thẻ CCCD vào mặt lưng điện thoại để đọc UID chip NFC...';
+            nfcStatusEl.textContent = 'Áp sát thẻ CCCD hoặc thẻ phòng vào mặt lưng điện thoại...';
             const reader = new NDEFReader();
             await reader.scan({ signal: activeNfcAbort.signal });
             reader.onreading = ev => {
@@ -525,12 +524,12 @@ function pmsCheckInForm(bid) {
                 }
                 nfcStatusEl.hidden = false;
                 nfcStatusEl.style.color = '#8b6d43';
-                nfcStatusEl.textContent = 'Chip CCCD này là chuẩn ISO 7816 (không chứa NDEF) nên Web NFC Android không đọc được nội dung. Hãy quét OCR / nhập số CCCD rồi bấm "Cấp mã khóa NFC từ CCCD".';
+                nfcStatusEl.textContent = 'Không đọc được thẻ trực tiếp trên trình duyệt này. Vui lòng nhập hoặc quét CCCD rồi bấm "Cấp khóa NFC từ CCCD".';
             };
         } catch (err) {
             if (err && err.name === 'AbortError') return;
             nfcStatusEl.style.color = '#9c2b23';
-            nfcStatusEl.textContent = 'Không thể khởi động đầu đọc Web NFC (cần HTTPS và cấp quyền NFC trên Android).';
+            nfcStatusEl.textContent = 'Không thể khởi động đầu đọc NFC. Vui lòng kiểm tra quyền NFC trên thiết bị.';
         }
     };
 
@@ -1025,34 +1024,33 @@ function renderOperations() {
             const nfcLogs = Array.isArray(d.extra.nfcLogs) ? d.extra.nfcLogs.slice().reverse().slice(0, 50) : [];
             const hasNativeIos = Boolean(getNativeIosNfc());
 
-            body = `<h3>Khóa cửa NFC từ CCCD &amp; Kiểm soát ra vào (iOS CoreNFC &amp; Android)</h3>
-                <p class="pms-note">Liên kết trực tiếp với vòng đời lưu trú: thẻ CCCD được ánh xạ thành <strong>NFC Key Token</strong> ký HMAC-SHA256 khi nhận phòng, tự động ký lại khi đổi phòng và vô hiệu hóa ngay khi trả phòng. Hỗ trợ <strong>quẹt chip CCCD trực tiếp bằng iOS CoreNFC (App iPhone)</strong>, <strong>Web NFC (Android)</strong> và <strong>chạm thẻ NDEF / Phím tắt trên Safari iOS</strong>.</p>
+            body = `<h3>Khóa cửa NFC &amp; Kiểm soát ra vào</h3>
+                <p class="pms-note">Liên kết trực tiếp với vòng đời lưu trú: thẻ CCCD được gắn khóa phòng khi nhận phòng, tự động chuyển quyền khi đổi phòng và vô hiệu hóa ngay khi trả phòng. Các lượt quẹt không hợp lệ sẽ được ghi nhận vào nhật ký an ninh.</p>
                 <div class="nfc-reader-panel">
                     <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px;">
                         <strong style="font-size:14px;color:#1f332b;">Đầu đọc khóa cửa NFC (Kiểm thử mở cửa phòng)</strong>
-                        <span class="ai-badge ${hasNativeIos || hasWebNfc ? 'is-safe' : 'is-attention'}">${hasNativeIos ? 'iOS CoreNFC đã sẵn sàng (App Native)' : hasWebNfc ? 'Android Web NFC đã sẵn sàng' : 'Trình duyệt web (dùng App iOS CoreNFC hoặc NDEF)'}</span>
+                        <span class="ai-badge ${hasNativeIos || hasWebNfc ? 'is-safe' : 'is-attention'}">${hasNativeIos || hasWebNfc ? 'Đầu đọc NFC sẵn sàng' : 'Chế độ kiểm tra mã thẻ'}</span>
                     </div>
                     <div class="nfc-reader-grid">
                         <label>Phòng cần mở
                             <select id="nfc-verify-room">${roomOpts}</select>
                         </label>
-                        <label>Mã khóa NFC / UID chip / Số CCCD
-                            <input id="nfc-verify-cred" type="text" value="${esc(nfcReaderState.cred)}" placeholder="Ví dụ: NFC-P101-... hoặc UID chip / số CCCD">
+                        <label>Mã khóa NFC / Số CCCD
+                            <input id="nfc-verify-cred" type="text" value="${esc(nfcReaderState.cred)}" placeholder="Ví dụ: NFC-P101-... hoặc số CCCD">
                         </label>
                     </div>
                     <div class="pms-actions" style="margin:0;">
                         <button type="button" class="pms-btn primary" id="btn-nfc-verify">Chạm thẻ mở cửa</button>
-                        ${hasNativeIos ? '<button type="button" class="pms-btn primary" id="btn-nfc-scan-reader">Quẹt chip CCCD (iOS CoreNFC)</button>' : ''}
-                        ${!hasNativeIos && hasWebNfc ? '<button type="button" class="pms-btn" id="btn-nfc-scan-reader">Quẹt chip NFC (Android)</button>' : ''}
-                        ${!hasNativeIos && !hasWebNfc ? '<button type="button" class="pms-btn" id="btn-nfc-ios-guide">Quẹt chip NFC trên iPhone (App iOS / NDEF)</button>' : ''}
-                        ${canIssueNfc() ? '<button type="button" class="pms-btn" id="btn-nfc-ios-camera">Dự phòng: Quét QR/Camera CCCD</button>' : ''}
+                        ${(hasNativeIos || hasWebNfc) ? '<button type="button" class="pms-btn primary" id="btn-nfc-scan-reader">Quẹt thẻ NFC</button>' : ''}
+                        ${!hasNativeIos && !hasWebNfc ? '<button type="button" class="pms-btn" id="btn-nfc-ios-guide">Hướng dẫn chạm thẻ</button>' : ''}
+                        ${canIssueNfc() ? '<button type="button" class="pms-btn" id="btn-nfc-ios-camera">Quét CCCD bằng Camera</button>' : ''}
                         <input type="file" id="nfc-ios-camera-input" accept="image/*" capture="environment" hidden>
                     </div>
                     <div id="nfc-ios-guide-box" class="nfc-ios-guide" ${nfcReaderState.showIosGuide ? '' : 'hidden'}>
-                        <strong>2 cách dùng NFC thật trên iPhone (iOS):</strong>
+                        <strong>Hướng dẫn sử dụng khóa phòng NFC trên điện thoại:</strong>
                         <ol>
-                            <li><strong>Quẹt chip CCCD trực tiếp như VNeID (khuyên dùng):</strong> Mở bằng <strong>App iOS SSA Hotel PMS</strong> (dự án Capacitor + <code>CoreNFC</code> nằm trong thư mục <code>ios-nfc-app/</code> của repo) → bấm <strong>Quẹt chip CCCD (iOS CoreNFC)</strong> sẽ bật popup <em>Ready to Scan</em> gốc của Apple để đọc trực tiếp chip ISO 7816 (AID <code>A0000002471001</code>) của CCCD gắn chip Việt Nam.</li>
-                            <li><strong>Chạm thẻ NFC trên Safari iOS (không cần cài app):</strong> Bấm <strong>Chép link NFC (iOS)</strong> ở bảng phòng bên dưới để ghi lên thẻ NTAG (app <em>NFC Tools</em>) hoặc gán vào <em>Phím tắt (Shortcuts) → Tự động hóa → NFC → Mở URL</em>. Áp đỉnh iPhone vào thẻ là Safari tự mở cửa phòng ngay.</li>
+                            <li><strong>Quẹt thẻ trực tiếp:</strong> Mở ứng dụng <strong>SSA Hotel PMS</strong> trên thiết bị hỗ trợ NFC, bấm <strong>Quẹt thẻ NFC</strong> và áp thẻ CCCD hoặc thẻ phòng sát mặt lưng điện thoại.</li>
+                            <li><strong>Chạm thẻ trên iPhone:</strong> Bấm <strong>Sao chép liên kết</strong> ở bảng phòng bên dưới để ghi lên thẻ phòng hoặc gán vào <em>Phím tắt (Shortcuts) → Tự động hóa → NFC</em>. Khi áp iPhone vào thẻ, hệ thống tự mở và xác thực cửa phòng.</li>
                         </ol>
                     </div>
                     <div id="nfc-verify-result" hidden></div>
@@ -1062,7 +1060,7 @@ function renderOperations() {
                     <span class="pms-note" style="margin:0;">Chưa có phòng nào đang nhận phòng để cấp khóa NFC.</span>
                     <button type="button" class="pms-btn primary" data-group="booking">Đi tới Đặt / nhận phòng để cấp khóa NFC</button>
                 </div>` : '') +
-                pmsTable(['Phòng / Phiếu', 'Khách lưu trú', 'CCCD', 'Loại khóa', 'NFC Token / Mã thẻ', 'Thao tác'], activeCards.map(b => {
+                pmsTable(['Phòng / Phiếu', 'Khách lưu trú', 'CCCD', 'Loại khóa', 'Mã khóa phòng', 'Thao tác'], activeCards.map(b => {
                     const c = d.customers.find(x => x.MaKH === b.MaKH);
                     const card = b.NfcCard || null;
                     const token = card?.token || b.QuyenMoPhong || '—';
@@ -1075,8 +1073,8 @@ function renderOperations() {
                         `<span style="font-family:monospace;font-size:12px;">${esc(token)}</span>`,
                         `<div class="pms-actions" style="margin:0;">
                             <button type="button" class="pms-btn" data-nfc-fill-room="${esc(b.MaPhong)}" data-nfc-fill-cred="${esc(token)}">Nạp thẻ</button>
-                            <button type="button" class="pms-btn" data-nfc-copy-room="${esc(b.MaPhong)}" data-nfc-copy-cred="${esc(token)}">Chép link NFC (iOS)</button>
-                            ${(hasNativeIos || hasWebNfc) ? `<button type="button" class="pms-btn" data-nfc-write-room="${esc(b.MaPhong)}" data-nfc-write-cred="${esc(token)}">Ghi thẻ NDEF</button>` : ''}
+                            <button type="button" class="pms-btn" data-nfc-copy-room="${esc(b.MaPhong)}" data-nfc-copy-cred="${esc(token)}">Sao chép liên kết</button>
+                            ${(hasNativeIos || hasWebNfc) ? `<button type="button" class="pms-btn" data-nfc-write-room="${esc(b.MaPhong)}" data-nfc-write-cred="${esc(token)}">Ghi thẻ NFC</button>` : ''}
                         </div>`
                     ];
                 })) +
@@ -1311,7 +1309,7 @@ function pmsAction(action, bid) {
         const hasActiveNfc = Boolean(b.NfcCard && b.NfcCard.active && b.GiayTo);
         return pmsForm('Đổi phòng lưu trú', [
             field('room', 'Phòng mới (đang sẵn sàng)', 'select', '', destOptions.length ? destOptions : rooms.filter(r => r.value !== b.MaPhong)),
-            field('key', hasActiveNfc ? 'Mã thẻ mới (tự ký lại NFC HMAC cho phòng mới)' : 'Mã thẻ / quyền mở phòng mới', 'text', hasActiveNfc ? `NFC-AUTO-${String(Date.now()).slice(-4)}` : `KEY-MOVE-${String(Date.now()).slice(-4)}`),
+            field('key', hasActiveNfc ? 'Mã thẻ mới (tự cập nhật khóa NFC cho phòng mới)' : 'Mã thẻ / quyền mở phòng mới', 'text', hasActiveNfc ? `NFC-AUTO-${String(Date.now()).slice(-4)}` : `KEY-MOVE-${String(Date.now()).slice(-4)}`),
             field('free', 'Duyệt nâng hạng miễn phí (chỉ Trưởng ca / Quản lý)', 'checkbox', false),
             field('reason', 'Lý do đổi phòng')
         ], async p => {
@@ -1339,7 +1337,7 @@ function pmsAction(action, bid) {
                 payload.nfcMode = issued.mode;
             }
             return pms.move(actor, bid, payload);
-        }, `Phòng hiện tại: ${b.MaPhong} (${curType?.TenLoai || ''}, ${moneyLabel(b.DonGia)}/đêm). Phòng cũ chuyển sang Chưa dọn; hệ thống tự tách lịch giá theo từng giai đoạn.${hasActiveNfc ? ' Khóa NFC từ CCCD sẽ được tự động ký lại HMAC-SHA256 cho phòng mới.' : ''}`);
+        }, `Phòng hiện tại: ${b.MaPhong} (${curType?.TenLoai || ''}, ${moneyLabel(b.DonGia)}/đêm). Phòng cũ chuyển sang Chưa dọn; hệ thống tự tách lịch giá theo từng giai đoạn.${hasActiveNfc ? ' Khóa NFC từ CCCD sẽ tự động cập nhật sang phòng mới.' : ''}`);
     }
 
     if (action === 'departure') {
@@ -1822,7 +1820,7 @@ document.addEventListener('change', async e => {
             resBox.className = cls;
             resBox.textContent = msg;
         };
-        showStatus('ai-summary-box', 'Đang đọc ảnh CCCD từ Camera iOS (ưu tiên quét mã QR, dự phòng AI OCR)...');
+        showStatus('ai-summary-box', 'Đang đọc số CCCD từ ảnh chụp...');
         try {
             const processed = await readImageAsJpeg(file, 1280);
             let extractedId = await detectCccdFromQr(processed.imgEl);
@@ -1878,8 +1876,8 @@ document.addEventListener('click', async e => {
             resBox.hidden = false;
             resBox.className = copied ? 'nfc-result-ok' : 'ai-summary-box';
             resBox.textContent = copied
-                ? `Đã sao chép link NFC cho iPhone (${room}). Ghi URL này lên thẻ NFC (app NFC Tools) hoặc tạo Tự động hóa NFC trong iOS Phím tắt (Shortcuts) để chạm mở cửa ngay.`
-                : `Link NFC iOS (${room}): ${url}`;
+                ? `Đã sao chép liên kết khóa phòng ${room}.`
+                : `Liên kết khóa phòng ${room}: ${url}`;
         }
         return;
     }
@@ -1896,33 +1894,33 @@ document.addEventListener('click', async e => {
                 if (resBox) {
                     resBox.hidden = false;
                     resBox.className = 'ai-summary-box';
-                    resBox.textContent = `Đang bật CoreNFC iOS — áp sát thẻ NFC trắng vào đỉnh iPhone để ghi khóa phòng ${room}...`;
+                    resBox.textContent = `Áp sát thẻ NFC trắng vào đỉnh điện thoại để ghi khóa phòng ${room}...`;
                 }
-                await iosNfc.writeNdefUrl({ url, message: `Áp sát thẻ NFC trắng vào đỉnh iPhone để ghi khóa phòng ${room}` });
+                await iosNfc.writeNdefUrl({ url, message: `Áp sát thẻ NFC vào đỉnh điện thoại để ghi khóa phòng ${room}` });
                 if (resBox) {
                     resBox.hidden = false;
                     resBox.className = 'nfc-result-ok';
-                    resBox.textContent = `Đã ghi bản ghi NDEF URL cho phòng ${room} bằng iOS CoreNFC! Từ nay chạm iPhone hoặc Android vào thẻ sẽ tự mở cửa.`;
+                    resBox.textContent = `Đã ghi khóa phòng ${room} lên thẻ NFC thành công.`;
                 }
                 return;
             }
             if (resBox) {
                 resBox.hidden = false;
                 resBox.className = 'ai-summary-box';
-                resBox.textContent = `Áp sát thẻ NFC trắng vào mặt lưng điện thoại Android để ghi link mở cửa phòng ${room} (chạm được trên cả iPhone)...`;
+                resBox.textContent = `Áp sát thẻ NFC trắng vào mặt lưng điện thoại để ghi khóa phòng ${room}...`;
             }
             const writer = new NDEFReader();
             await writer.write({ records: [{ recordType: 'url', data: url }] });
             if (resBox) {
                 resBox.hidden = false;
                 resBox.className = 'nfc-result-ok';
-                resBox.textContent = `Đã ghi bản ghi NDEF URL cho phòng ${room}! Từ nay áp iPhone hoặc Android vào thẻ sẽ tự động mở khóa phòng.`;
+                resBox.textContent = `Đã ghi khóa phòng ${room} lên thẻ NFC thành công.`;
             }
         } catch (err) {
             if (resBox) {
                 resBox.hidden = false;
                 resBox.className = 'nfc-result-deny';
-                resBox.textContent = err?.message || 'Không thể ghi thẻ NFC (cần thẻ NTAG chưa khóa ghi và bật NFC).';
+                resBox.textContent = err?.message || 'Không thể ghi thẻ NFC. Vui lòng dùng thẻ trắng chưa khóa ghi.';
             }
         }
         return;
@@ -1946,15 +1944,15 @@ document.addEventListener('click', async e => {
                 if (resBox) {
                     resBox.hidden = false;
                     resBox.className = 'ai-summary-box';
-                    resBox.textContent = 'Đang mở hộp thoại CoreNFC của iPhone — áp sát thẻ CCCD gắn chip vào đỉnh iPhone...';
+                    resBox.textContent = 'Áp sát thẻ CCCD hoặc thẻ phòng NFC vào đỉnh điện thoại...';
                 }
                 const tag = await iosNfc.scanTag({
                     message: room
-                        ? `Áp sát thẻ CCCD hoặc thẻ phòng NFC vào đỉnh iPhone để mở phòng ${room}`
-                        : 'Áp sát thẻ CCCD hoặc thẻ phòng NFC vào đỉnh iPhone'
+                        ? `Áp sát thẻ CCCD hoặc thẻ phòng NFC vào đỉnh điện thoại để mở phòng ${room}`
+                        : 'Áp sát thẻ CCCD hoặc thẻ phòng NFC vào đỉnh điện thoại'
                 });
                 const credVal = String(tag?.credential || tag?.uid || '').trim();
-                if (!credVal) throw new Error('Không đọc được mã định danh từ chip NFC.');
+                if (!credVal) throw new Error('Không đọc được mã định danh từ thẻ NFC.');
                 nfcReaderState.cred = credVal;
                 const credEl = document.getElementById('nfc-verify-cred');
                 if (credEl) credEl.value = credVal;
@@ -1963,7 +1961,7 @@ document.addEventListener('click', async e => {
                 if (resBox) {
                     resBox.hidden = false;
                     resBox.className = 'nfc-result-deny';
-                    resBox.textContent = err?.message || 'Không thể đọc thẻ NFC bằng iOS CoreNFC.';
+                    resBox.textContent = err?.message || 'Không thể đọc thẻ NFC.';
                 }
             }
             return;
@@ -1980,7 +1978,7 @@ document.addEventListener('click', async e => {
             if (resBox) {
                 resBox.hidden = false;
                 resBox.className = 'ai-summary-box';
-                resBox.textContent = 'Áp sát thẻ CCCD vào mặt lưng điện thoại Android để quẹt mở cửa...';
+                resBox.textContent = 'Áp sát thẻ CCCD hoặc thẻ phòng vào mặt lưng điện thoại...';
             }
             const reader = new NDEFReader();
             await reader.scan({ signal: nfcReaderAbort.signal });
@@ -2005,7 +2003,7 @@ document.addEventListener('click', async e => {
                 if (resBox) {
                     resBox.hidden = false;
                     resBox.className = 'nfc-result-deny';
-                    resBox.textContent = 'Chip CCCD này không có bản ghi NDEF nên Web NFC Android không đọc được. Hãy bấm "Nạp thẻ" hoặc nhập mã NFC / số CCCD để kiểm tra.';
+                    resBox.textContent = 'Không đọc được thẻ trực tiếp. Vui lòng bấm "Nạp thẻ" hoặc nhập mã khóa / số CCCD để kiểm tra.';
                 }
             };
         } catch (err) {
@@ -2013,7 +2011,7 @@ document.addEventListener('click', async e => {
             if (resBox) {
                 resBox.hidden = false;
                 resBox.className = 'nfc-result-deny';
-                resBox.textContent = 'Không thể khởi động Web NFC (cần HTTPS và quyền NFC).';
+                resBox.textContent = 'Không thể khởi động đầu đọc NFC. Vui lòng kiểm tra quyền NFC trên thiết bị.';
             }
         }
         return;
