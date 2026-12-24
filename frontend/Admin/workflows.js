@@ -1216,6 +1216,9 @@ function renderOperations() {
         <div class="pms-tabs">${visibleTabs.map(([k, v]) => `<button data-group="${k}" class="${operationTab === k ? 'selected' : ''}">${v}</button>`).join('')}</div>
         <p class="pms-note">Ngày kinh doanh: <strong>${esc(date)}</strong> · Nhân sự trực ca: <strong>${esc(currentStaff?.HoTen || '')}</strong></p>
         <section class="pms-panel">${body}</section>`;
+    if (window.innerWidth <= 768) {
+        try { document.querySelector('#tab-operations .pms-tabs button.selected')?.scrollIntoView({ inline: 'center', block: 'nearest' }); } catch {}
+    }
 }
 
 function pmsAction(action, bid) {

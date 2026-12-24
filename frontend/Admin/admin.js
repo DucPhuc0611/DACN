@@ -332,6 +332,10 @@ function chuyenTab(tabName) {
     if (tabName === 'technical') veBangSuCoKyThuat();
     if (tabName === 'customers') veBangKhachHang();
     if (tabName === 'security') taiDuLieuAnNinh();
+    const activeBtn = document.getElementById(`btn-${tabName}`);
+    if (activeBtn && window.innerWidth <= 768) {
+        try { activeBtn.scrollIntoView({ inline: 'center', block: 'nearest' }); } catch {}
+    }
 }
 
 function capNhatHeaderActions(tabName) {

@@ -2,7 +2,7 @@
 <html lang="vi">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
     <title>SSA Hotel | Khách sạn trung tâm Quận 1, TP. Hồ Chí Minh</title>
     <meta name="description" content="Đặt phòng trực tiếp tại SSA Hotel Quận 1, TP. Hồ Chí Minh. Xem phòng trống theo ngày, áp dụng ưu đãi trực tuyến và thanh toán khi nhận phòng.">
     <meta name="theme-color" content="#1f332b">
@@ -463,16 +463,16 @@
     </div>
 
     <!-- Profile Modal (Flat, no drop shadow) -->
-    <div id="profile-modal" class="hidden fixed inset-0 bg-black/60 flex justify-center items-center z-50 p-4">
-        <div class="modal-card bg-white p-8 w-full max-w-3xl relative max-h-[85vh] flex flex-col">
+    <div id="profile-modal" class="hidden fixed inset-0 bg-black/60 flex justify-center items-center z-50 p-3 sm:p-4">
+        <div class="modal-card profile-modal-shell bg-white p-5 sm:p-8 w-full max-w-3xl relative max-h-[90vh] sm:max-h-[85vh] flex flex-col">
             <button type="button" onclick="dongModal('profile-modal')" aria-label="Đóng" class="modal-close">&times;</button>
-            <div class="border-b border-[#e5e2d9] pb-4 mb-6">
+            <div class="border-b border-[#e5e2d9] pb-4 mb-5 sm:mb-6">
                 <p class="eyebrow">Hồ sơ khách hàng</p>
-                <h3 class="text-2xl font-serif text-dark mt-1">Thông tin cá nhân &amp; lịch sử lưu trú</h3>
+                <h3 class="text-xl sm:text-2xl font-serif text-dark mt-1 pr-8">Thông tin cá nhân &amp; lịch sử lưu trú</h3>
             </div>
 
-            <div class="flex flex-col md:flex-row gap-8 flex-1 overflow-hidden">
-                <div class="w-full md:w-1/3 md:border-r md:border-[#e5e2d9] md:pr-6 overflow-y-auto">
+            <div class="profile-modal-body flex flex-col md:flex-row gap-6 md:gap-8 flex-1 overflow-y-auto md:overflow-hidden">
+                <div class="profile-contact-col w-full md:w-1/3 md:border-r md:border-[#e5e2d9] md:pr-6 md:overflow-y-auto">
                     <h4 class="text-xs font-semibold uppercase tracking-wider text-gray-500 mb-4">Thông tin liên hệ</h4>
                     <div class="space-y-4 text-sm text-dark">
                         <div>
@@ -517,8 +517,8 @@
                     </details>
                 </div>
 
-                <div class="w-full md:w-2/3 flex flex-col h-full overflow-hidden">
-                    <div class="flex-1 overflow-y-auto pr-1">
+                <div class="profile-history-col w-full md:w-2/3 flex flex-col md:h-full md:overflow-hidden">
+                    <div class="flex-1 md:overflow-y-auto md:pr-1">
                         <h4 class="text-xs font-semibold uppercase tracking-wider text-gray-500 mb-4">Các đặt phòng của bạn</h4>
                         <div id="history-list" class="space-y-4"></div>
                     </div>
@@ -554,7 +554,7 @@
                                 <label class="field-label" for="bk-name">Họ và tên</label>
                                 <input type="text" id="bk-name" required readonly class="flat-input flat-input-readonly">
                             </div>
-                            <div class="grid grid-cols-2 gap-3">
+                            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
                                 <div>
                                     <label class="field-label" for="bk-phone">Số điện thoại</label>
                                     <input type="text" id="bk-phone" required readonly class="flat-input flat-input-readonly">
@@ -568,9 +568,9 @@
                     </div>
                 </div>
 
-                <div class="booking-form-panel space-y-5 p-7 border border-[#dedbd1]">
+                <div class="booking-form-panel space-y-5 p-5 sm:p-7 border border-[#dedbd1]">
                     <h4 class="text-xs uppercase tracking-wider font-semibold border-b border-[#dedbd1] pb-2 text-dark">Chi tiết lưu trú</h4>
-                    <div class="grid grid-cols-2 gap-4">
+                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
                         <div>
                             <label class="field-label" for="bk-checkin">Ngày nhận phòng *</label>
                             <input type="date" id="bk-checkin" required class="flat-input">
@@ -580,7 +580,7 @@
                             <input type="date" id="bk-checkout" required class="flat-input">
                         </div>
                     </div>
-                    <div class="grid grid-cols-2 gap-4">
+                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
                         <div>
                             <label class="field-label" for="bk-guests">Số khách / phòng *</label>
                             <input type="number" id="bk-guests" min="1" max="6" value="2" required class="flat-input">
@@ -590,7 +590,7 @@
                             <input type="number" id="bk-deposit" value="100" step="any" readonly class="flat-input flat-input-readonly">
                         </div>
                     </div>
-                    <div class="grid grid-cols-2 gap-4">
+                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
                         <div>
                             <label class="field-label" for="bk-rooms">Số lượng phòng *</label>
                             <input type="number" id="bk-rooms" min="1" value="1" required class="flat-input">

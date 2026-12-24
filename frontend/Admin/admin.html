@@ -2,7 +2,7 @@
 <html lang="vi">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
     <title>Hệ Thống Quản Trị | SSA Hotel PMS</title>
     <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&family=Playfair+Display:wght@500;600;700&display=swap" rel="stylesheet">
     <script src="https://cdn.tailwindcss.com"></script>
@@ -35,7 +35,6 @@
         body { -webkit-font-smoothing: antialiased; -moz-osx-font-smoothing: grayscale; }
         .brand { font-family: 'Playfair Display', Georgia, serif; color: #8b6d43; letter-spacing: 0.08em; }
         table thead th { background: #f4f3ec; }
-        @media (max-width: 900px) { aside { width: 185px; } main { margin-left: 0; } }
     </style>
 </head>
 <body class="bg-[#f7f6f1] flex h-screen overflow-hidden font-sans text-[#222c28]">
@@ -74,12 +73,14 @@
             <button onclick="chuyenTab('security')" class="role-admin w-full text-left p-3 sidebar-btn hidden text-white" id="btn-security">An ninh &amp; Phiên</button>
         </nav>
 
-        <div class="p-4 bg-[#182922] border-t border-white/10">
-            <p class="text-[10px] text-gray-400 uppercase tracking-wider">Nhân sự trực ca</p>
+        <div class="sidebar-footer p-4 bg-[#182922] border-t border-white/10">
+            <p class="sidebar-staff-kicker text-[10px] text-gray-400 uppercase tracking-wider">Nhân sự trực ca</p>
             <p id="staff-name" class="font-semibold text-white mt-1 truncate">---</p>
             <p id="staff-role" class="text-[10px] text-[#d4bc8e] mt-1 uppercase font-semibold tracking-wider">---</p>
-            <button type="button" onclick="moModalDoiMatKhauAdmin()" class="mt-3 w-full border border-[#d4bc8e]/50 text-[#f3e5c7] text-xs py-2 hover:bg-white/10">Đổi mật khẩu</button>
-            <button type="button" onclick="dangXuat()" class="mt-2 w-full border border-white/25 text-gray-200 text-xs py-2 hover:bg-white/10">Đăng xuất</button>
+            <div class="sidebar-footer-actions">
+                <button type="button" onclick="moModalDoiMatKhauAdmin()" class="mt-3 w-full border border-[#d4bc8e]/50 text-[#f3e5c7] text-xs py-2 hover:bg-white/10">Đổi mật khẩu</button>
+                <button type="button" onclick="dangXuat()" class="mt-2 w-full border border-white/25 text-gray-200 text-xs py-2 hover:bg-white/10">Đăng xuất</button>
+            </div>
         </div>
     </aside>
 
