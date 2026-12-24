@@ -63,6 +63,7 @@
     };
     const overlap = (a, b, c, d) => day(a) < day(d) && day(c) < day(b);
     const nextDay = d => new Date(day(d) + 86400000).toISOString().slice(0, 10);
+    const prevDay = d => new Date(day(d) - 86400000).toISOString().slice(0, 10);
     const text = (v, label) => {
         const s = String(v ?? '').trim();
         if (!s || s.length > 2000) throw Error('Cần nhập ' + label + ' (tối đa 2000 ký tự).');
@@ -1244,6 +1245,7 @@
             });
             d.extra.reports.push(report);
             d.extra.businessDate = nextDay(date);
+            delete d.extra.reopenedDate;
             return report;
         }, 'audit');
 
@@ -1287,5 +1289,5 @@
         return api;
     }
 
-    return { create, S, nights, nextDay, money };
+    return { create, S, nights, nextDay, prevDay, money };
 });

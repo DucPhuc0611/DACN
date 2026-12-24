@@ -354,6 +354,7 @@ function ensureHashedPasswords() {
 function ensureCurrentBusinessDate() {
     const extra = parseKey('SSA_Workflows_v1', null);
     if (!extra || typeof extra !== 'object') return;
+    if (extra.reopenedDate && extra.reopenedDate === extra.businessDate) return;
     const today = todayStr();
     if (extra.businessDate && extra.businessDate >= today) return;
     const bookings = parseKey('PhieuDatPhong', []);
@@ -1331,6 +1332,9 @@ function updateScopedStorage(updates, scope, session) {
                         throw badRequestError('Ngày kinh doanh không hợp lệ.');
                     }
                     next.businessDate = incoming.businessDate;
+                    if (next.reopenedDate && next.businessDate > next.reopenedDate) {
+                        delete next.reopenedDate;
+                    }
                     wfMutated = true;
                 }
 
@@ -1907,6 +1911,113 @@ function getOrCreateServerSecret(name) {
     return fresh;
 }
 
+function prevIsoDate(isoDate) {
+    const ts = Date.parse(`${isoDate}T00:00:00Z`);
+    if (!Number.isFinite(ts)) throw badRequestError('Ngày kinh doanh không hợp lệ.');
+    return new Date(ts - 86400000).toISOString().slice(0, 10);
+}
+
+function reopenLastNightAudit({ staffUserId, staffName = '', password = '', reason = '' }) {
+    openDB();
+    const staffList = parseKey('NhanVien', []);
+    const staff = staffList.find(s => s.MaNV === staffUserId);
+    if (!staff || String(staff.ChucDanh || '').trim().toLowerCase() !== 'admin') {
+        throw forbiddenError('Chỉ tài khoản Ban Giám Đốc (admin) mới có quyền hoàn tác khóa sổ Night Audit.');
+    }
+    if (!sec.verifyPassword(password, staff.pass)) {
+        const err = new Error('Mật khẩu xác nhận Ban Giám Đốc không chính xác.');
+        err.statusCode = 401;
+        throw err;
+    }
+    const cleanReason = String(reason || '').replace(/\s+/g, ' ').trim().slice(0, 300);
+    if (cleanReason.length < 10) {
+        throw badRequestError('Vui lòng nhập lý do hoàn tác khóa sổ rõ ràng (tối thiểu 10 ký tự).');
+    }
+
+    const extra = parseKey('SSA_Workflows_v1', {}) || {};
+    const bookings = parseKey('PhieuDatPhong', []);
+    const currentDate = String(extra.businessDate || todayStr());
+    const targetDate = prevIsoDate(currentDate);
+    const reports = Array.isArray(extra.reports) ? extra.reports : [];
+
+    if (reports.some(r => String(r.date || '') >= currentDate)) {
+        throw badRequestError(`Ngày ${currentDate} đã có báo cáo khóa sổ, không thể hoàn tác kỳ trước đó.`);
+    }
+    const targetIdx = reports.findIndex(r => r.date === targetDate);
+    if (targetIdx < 0) {
+        throw badRequestError(`Không tìm thấy kỳ khóa sổ gần nhất (${targetDate}) để hoàn tác.`);
+    }
+    const removed = reports[targetIdx];
+    const lockedAt = String(removed.at || '');
+
+    // Kiểm tra an toàn: chặn hoàn tác nếu ngày mới (D+1) đã phát sinh giao dịch tài chính hoặc lưu trú mới
+    const blockers = [];
+    const newInvoices = (extra.invoices || []).filter(inv =>
+        String(inv.date || '') >= currentDate || (lockedAt && String(inv.issuedAt || '') > lockedAt)
+    );
+    if (newInvoices.length) blockers.push(`${newInvoices.length} hóa đơn mới (${newInvoices.slice(0, 2).map(x => x.id).join(', ')})`);
+
+    const newPayments = (extra.payments || []).filter(p =>
+        String(p.date || '') >= currentDate || (lockedAt && String(p.at || '') > lockedAt)
+    );
+    if (newPayments.length) blockers.push(`${newPayments.length} bút toán thanh toán/cọc mới`);
+
+    const newOrders = (extra.orders || []).filter(o =>
+        String(o.date || '') >= currentDate ||
+        String(o.settlement?.date || '') >= currentDate ||
+        (lockedAt && String(o.at || '') > lockedAt)
+    );
+    if (newOrders.length) blockers.push(`${newOrders.length} đơn POS mới`);
+
+    const newLines = (extra.lines || []).filter(l =>
+        String(l.date || '') >= currentDate || (lockedAt && String(l.at || '') > lockedAt)
+    );
+    if (newLines.length) blockers.push(`${newLines.length} phụ phí/minibar/điều chỉnh Folio mới`);
+
+    const newBookingActs = (Array.isArray(bookings) ? bookings : []).filter(b =>
+        String(b.NgayDatKM || '') >= currentDate ||
+        (lockedAt && (
+            String(b.NgayTao || '') > lockedAt ||
+            String(b.NgayCheckIn || '') > lockedAt ||
+            String(b.NgayCheckOut || '') > lockedAt
+        ))
+    );
+    if (newBookingActs.length) blockers.push(`${newBookingActs.length} thao tác đặt/nhận/trả phòng mới (${newBookingActs.slice(0, 2).map(x => x.MaPDP).join(', ')})`);
+
+    if (blockers.length) {
+        const err = new Error(`Không thể hoàn tác khóa sổ ngày ${targetDate} vì ngày kinh doanh ${currentDate} đã phát sinh giao dịch mới: ${blockers.join('; ')}.`);
+        err.statusCode = 409;
+        throw err;
+    }
+
+    const nowIso = new Date().toISOString();
+    extra.reports = reports.filter((_, idx) => idx !== targetIdx);
+    extra.businessDate = targetDate;
+    extra.reopenedDate = targetDate;
+    extra.logs = Array.isArray(extra.logs) ? extra.logs : [];
+    extra.logs.push({
+        id: `LOG-REOPEN-${Date.now()}-${crypto.randomBytes(2).toString('hex')}`,
+        at: nowIso,
+        date: targetDate,
+        by: staff.MaNV,
+        name: staff.HoTen || staffName || 'Ban Giám Đốc',
+        action: 'Hoàn tác khóa sổ Night Audit',
+        target: `${removed.id} (${targetDate}) · Lý do: ${cleanReason}`
+    });
+
+    db.prepare('INSERT OR REPLACE INTO HeThongLuuTru (Khoa, GiaTriJson, CapNhatLuc) VALUES (?, ?, ?)')
+        .run('SSA_Workflows_v1', JSON.stringify(extra), nowIso);
+    syncRelationalTables();
+    stateVersion += 1;
+
+    return {
+        reopenedDate: targetDate,
+        previousBusinessDate: currentDate,
+        removedReport: removed,
+        version: stateVersion
+    };
+}
+
 function appendNfcAccessLog(entry) {
     openDB();
     const extra = parseKey('SSA_Workflows_v1', {}) || {};
@@ -1930,6 +2041,7 @@ module.exports = {
     updateScopedStorage,
     getOrCreateServerSecret,
     todayStr,
+    reopenLastNightAudit,
     appendNfcAccessLog,
     resetToSeed,
     getRelationalSummary,

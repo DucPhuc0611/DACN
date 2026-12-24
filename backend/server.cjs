@@ -1394,6 +1394,85 @@ const server = http.createServer(async (req, res) => {
         return;
     }
 
+    if (pathname === '/api/night-audit/reopen' && req.method === 'POST') {
+        const sessions = getSessions(req);
+        if (!sessions.staff) {
+            sendJson(req, res, 401, { error: 'Cần đăng nhập quản trị để hoàn tác khóa sổ Night Audit.' });
+            return;
+        }
+        if (sessions.staff.role !== 'admin') {
+            db.recordSecurityEvent({
+                event: 'RBAC_DENIED_403',
+                severity: 'high',
+                ip: clientIp,
+                scope: 'admin',
+                userId: sessions.staff.userId,
+                role: sessions.staff.role,
+                path: pathname,
+                status: 403,
+                detail: 'Cố hoàn tác khóa sổ Night Audit khi không có quyền Ban Giám Đốc (admin).'
+            });
+            sendJson(req, res, 403, { error: 'Chỉ tài khoản Ban Giám Đốc (admin) mới có quyền hoàn tác khóa sổ Night Audit.' });
+            return;
+        }
+        const lim = sec.consumeRateLimit('night-audit-reopen', `${clientIp}|${sessions.staff.userId}`, 5, 15 * 60 * 1000);
+        if (!lim.allowed) {
+            db.recordSecurityEvent({
+                event: 'RATE_LIMITED_429',
+                severity: 'high',
+                ip: clientIp,
+                scope: 'admin',
+                userId: sessions.staff.userId,
+                role: sessions.staff.role,
+                path: pathname,
+                status: 429,
+                detail: 'Vượt giới hạn thử hoàn tác khóa sổ Night Audit.'
+            });
+            sendJson(req, res, 429, { error: `Thao tác quá nhiều lần. Vui lòng thử lại sau ${lim.retryAfterSec} giây.` });
+            return;
+        }
+        try {
+            const body = await readJsonBody(req, 8 * 1024);
+            const result = db.reopenLastNightAudit({
+                staffUserId: sessions.staff.userId,
+                staffName: sessions.staff.user?.HoTen || '',
+                password: body?.password || '',
+                reason: body?.reason || ''
+            });
+            const rep = result.removedReport || {};
+            db.recordSecurityEvent({
+                event: 'NIGHT_AUDIT_REOPENED',
+                severity: 'high',
+                ip: clientIp,
+                scope: 'admin',
+                userId: sessions.staff.userId,
+                role: sessions.staff.role,
+                path: pathname,
+                status: 200,
+                detail: `Hoàn tác khóa sổ ngày ${result.reopenedDate} (Mã cũ: ${rep.id || '—'}, DT: $${Number(rep.totalRevenue || 0).toFixed(2)}). Lý do: ${String(body?.reason || '').trim().slice(0, 180)}`
+            });
+            sendJson(req, res, 200, {
+                ok: true,
+                ...result,
+                message: `Đã hoàn tác khóa sổ ngày ${result.reopenedDate} (mã cũ ${rep.id || '—'}). Ngày kinh doanh đã quay về ${result.reopenedDate}.`
+            });
+        } catch (err) {
+            db.recordSecurityEvent({
+                event: 'NIGHT_AUDIT_REOPEN_FAILED',
+                severity: 'medium',
+                ip: clientIp,
+                scope: 'admin',
+                userId: sessions.staff.userId,
+                role: sessions.staff.role,
+                path: pathname,
+                status: err.statusCode || 400,
+                detail: safeErrorMessage(err, 'Không thể hoàn tác khóa sổ Night Audit.')
+            });
+            sendJson(req, res, err.statusCode || 400, { error: safeErrorMessage(err) });
+        }
+        return;
+    }
+
     if (pathname === '/api/db/tables' && req.method === 'GET') {
         if (process.env.DISABLE_DEMO_RESET === '1') {
             sendJson(req, res, 404, { error: 'API không khả dụng ở môi trường production.' });

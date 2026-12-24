@@ -1096,11 +1096,17 @@ function renderOperations() {
         } else {
             const issues = pms.auditIssues();
             const snapshots = d.extra.snapshots || [];
+            const prevDate = HotelPMS.prevDay(date);
+            const lastLockedRep = (d.extra.reports || []).find(r => r.date === prevDate);
+            const reopenBtn = (staffRoleLower() === 'admin' && lastLockedRep)
+                ? `<button type="button" class="pms-btn" data-action="reopen-audit" style="border-color:#9c2b23;color:#9c2b23;">Hoàn tác khóa sổ (${esc(prevDate)})</button>`
+                : '';
             const defaultLookup = reportLookupDate || d.extra.reports.at(-1)?.date || date;
             body = `<h3>Vận hành Night Audit — Ngày kinh doanh ${esc(date)}</h3>
                 <p class="pms-note">Trước khi khóa ngày, hệ thống kiểm tra toàn bộ hồ sơ chưa hoàn tất (nhận/trả phòng, tạm trú, đơn POS chưa thu), tạo <strong>Snapshot sao lưu</strong>, khóa dữ liệu Read-only và chuyển sang ngày kế tiếp.</p>
                 <div class="pms-actions">
                     ${pmsButton('Khóa sổ &amp; chuyển ngày', 'audit', '', 'audit', 'primary')}
+                    ${reopenBtn}
                     ${pmsButton('Tóm tắt điều hành AI', 'ai-audit-brief', '', 'report')}
                     ${pmsButton('Cấu hình giá / thuế / tín dụng', 'settings', '', 'manage')}
                     ${pmsButton('Xuất báo cáo CSV', 'export-reports', '', 'report')}
@@ -1574,6 +1580,15 @@ function pmsAction(action, bid) {
         });
     }
 
+    if (action === 'reopen-audit') {
+        const curDate = d.extra.businessDate;
+        const prevDate = HotelPMS.prevDay(curDate);
+        const lastRep = (d.extra.reports || []).find(r => r.date === prevDate);
+        if (staffRoleLower() !== 'admin') throw Error('Chỉ Ban Giám Đốc (admin) mới có quyền hoàn tác khóa sổ.');
+        if (!lastRep) throw Error(`Không tìm thấy kỳ khóa sổ gần nhất (${prevDate}) để hoàn tác.`);
+        return pmsReopenNightAuditDialog(lastRep, curDate);
+    }
+
     if (action === 'view-report') return pmsReportDialog(bid);
 
     if (action === 'ai-audit-brief') return loadAiNightAuditBrief();
@@ -1618,6 +1633,93 @@ function pmsInvoice(bid) {
         <div class="pms-actions"><button class="pms-btn primary" id="pms-print">In hóa đơn</button><button class="pms-btn" id="pms-close">Đóng</button></div>`;
     dialog.querySelector('#pms-close').onclick = closePmsDialog;
     dialog.querySelector('#pms-print').onclick = () => window.print();
+    if (!dialog.open) dialog.showModal();
+}
+
+function pmsReopenNightAuditDialog(rep, currentDate) {
+    const dialog = document.getElementById('pms-dialog');
+    dialog.classList.remove('room-detail-dialog');
+    const m = pms.dailyReport(rep.date);
+    dialog.innerHTML = `
+        <h2>Hoàn tác khóa sổ Night Audit kỳ gần nhất</h2>
+        <div style="border:1px solid #d9b4b1;background:#fdf6f5;padding:12px 14px;margin:10px 0 14px;font-size:13px;color:#5c1d18;line-height:1.55;">
+            <strong>Cảnh báo kiểm soát nội bộ (chỉ Ban Giám Đốc):</strong><br>
+            Thao tác này sẽ gỡ khóa kỳ <strong>${esc(rep.id)}</strong> (ngày <strong>${esc(rep.date)}</strong> · Tổng doanh thu <strong>${moneyLabel(m.totalRevenue)}</strong>) và lùi Ngày kinh doanh từ <strong>${esc(currentDate)}</strong> về lại <strong>${esc(rep.date)}</strong>.<br>
+            Hệ thống sẽ <strong>tự chặn</strong> nếu ngày ${esc(currentDate)} đã phát sinh giao dịch mới, đồng thời ghi vết vĩnh viễn vào <em>Nhật ký thao tác</em> và <em>Nhật ký an ninh (NhatKyBaoMat)</em>.
+        </div>
+        <form class="pms-form">
+            <div class="pms-error" hidden role="alert"></div>
+            <label>Lý do hoàn tác khóa sổ (tối thiểu 10 ký tự) *
+                <textarea name="reason" required minlength="10" maxlength="300" placeholder="Ví dụ: Bấm nhầm khóa sổ sớm trước khi chốt đơn minibar phòng P201"></textarea>
+            </label>
+            <label>Mật khẩu xác nhận tài khoản Ban Giám Đốc *
+                <input name="password" type="password" required autocomplete="current-password" placeholder="Nhập lại mật khẩu Admin để xác nhận">
+            </label>
+            <label style="display:flex;align-items:center;gap:8px;cursor:pointer;">
+                <input name="confirmed" type="checkbox" value="yes">
+                <span>Tôi xác nhận mở khóa lại ngày ${esc(rep.date)} và chịu trách nhiệm đối soát lại sổ sách</span>
+            </label>
+            <div class="pms-actions">
+                <button class="pms-btn primary" type="submit" style="background:#9c2b23;border-color:#9c2b23;">Xác nhận hoàn tác khóa sổ</button>
+                <button class="pms-btn" type="button" id="pms-cancel">Hủy</button>
+            </div>
+        </form>`;
+    dialog.querySelector('#pms-cancel').onclick = closePmsDialog;
+    dialog.querySelector('form').onsubmit = async e => {
+        e.preventDefault();
+        const box = e.target.querySelector('[role=alert]');
+        const btn = e.submitter || e.target.querySelector('button[type=submit]');
+        const fd = new FormData(e.target);
+        const reason = String(fd.get('reason') || '').trim();
+        const password = String(fd.get('password') || '');
+        const confirmed = fd.get('confirmed') === 'yes';
+
+        box.hidden = true;
+        if (!confirmed) {
+            box.textContent = 'Vui lòng tích chọn xác nhận trước khi hoàn tác khóa sổ.';
+            box.hidden = false;
+            return;
+        }
+        if (reason.length < 10) {
+            box.textContent = 'Vui lòng nhập lý do hoàn tác rõ ràng (tối thiểu 10 ký tự).';
+            box.hidden = false;
+            return;
+        }
+        if (!window.SSASync?.serverMode) {
+            box.textContent = 'Tính năng hoàn tác khóa sổ yêu cầu kết nối máy chủ bảo mật.';
+            box.hidden = false;
+            return;
+        }
+
+        if (btn) btn.disabled = true;
+        try {
+            if (typeof window.SSASync.flush === 'function') {
+                await window.SSASync.flush();
+            }
+            const res = await fetch('/api/night-audit/reopen', {
+                method: 'POST',
+                credentials: 'same-origin',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ password, reason })
+            });
+            const data = await res.json().catch(() => ({}));
+            if (!res.ok) {
+                throw new Error(data.error || 'Không thể hoàn tác khóa sổ Night Audit.');
+            }
+            await window.SSASync.refresh(true);
+            reportLookupDate = data.reopenedDate || rep.date;
+            closePmsDialog();
+            refreshPms();
+            if (typeof hienThongBao === 'function') {
+                hienThongBao(data.message || `Đã hoàn tác khóa sổ ngày ${rep.date}.`);
+            }
+        } catch (err) {
+            box.textContent = err.message || 'Không thể hoàn tác khóa sổ.';
+            box.hidden = false;
+        } finally {
+            if (btn) btn.disabled = false;
+        }
+    };
     if (!dialog.open) dialog.showModal();
 }
 
