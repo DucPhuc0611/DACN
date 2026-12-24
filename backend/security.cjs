@@ -328,6 +328,19 @@ function clearLoginFailures(key) {
     loginAttempts.delete(key);
 }
 
+function peekRateLimit(bucketName, key, maxAttempts = 20) {
+    const now = Date.now();
+    const composite = `${bucketName}|${key}`;
+    const rec = rateBuckets.get(composite);
+    if (!rec || now > rec.resetAt) {
+        return { allowed: true, retryAfterSec: 0 };
+    }
+    if (rec.count >= maxAttempts) {
+        return { allowed: false, retryAfterSec: Math.max(1, Math.ceil((rec.resetAt - now) / 1000)) };
+    }
+    return { allowed: true, retryAfterSec: 0 };
+}
+
 function consumeRateLimit(bucketName, key, maxAttempts = 20, windowMs = RATE_WINDOW_MS) {
     const now = Date.now();
     const composite = `${bucketName}|${key}`;
@@ -444,6 +457,7 @@ module.exports = {
     checkRateLimit,
     recordLoginFailure,
     clearLoginFailures,
+    peekRateLimit,
     consumeRateLimit,
     applySecurityHeaders,
     stripCustomerSecrets,

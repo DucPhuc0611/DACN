@@ -3,6 +3,30 @@ const http = require('node:http');
 const crypto = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
+
+// Tự động nạp tệp .env cục bộ (nếu có), không ghi đè biến môi trường đã cấu hình sẵn trên Render/Docker
+(function loadLocalEnvFile() {
+    try {
+        const envPath = path.resolve(__dirname, '../.env');
+        if (!fs.existsSync(envPath)) return;
+        const raw = fs.readFileSync(envPath, 'utf8');
+        for (const line of raw.split(/\r?\n/)) {
+            const trimmed = line.trim();
+            if (!trimmed || trimmed.startsWith('#')) continue;
+            const eqIdx = trimmed.indexOf('=');
+            if (eqIdx <= 0) continue;
+            const key = trimmed.slice(0, eqIdx).trim();
+            if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(key)) continue;
+            if (process.env[key] !== undefined && process.env[key] !== '') continue;
+            let val = trimmed.slice(eqIdx + 1).trim();
+            if ((val.startsWith('"') && val.endsWith('"')) || (val.startsWith("'") && val.endsWith("'"))) {
+                val = val.slice(1, -1);
+            }
+            process.env[key] = val;
+        }
+    } catch {}
+})();
+
 const db = require('./database/db.cjs');
 const sec = require('./security.cjs');
 const ai = require('./ai.cjs');
@@ -564,20 +588,36 @@ const server = http.createServer(async (req, res) => {
                 status: 429,
                 detail: 'Vượt giới hạn yêu cầu gửi mã OTP quên mật khẩu.'
             });
-            sendJson(req, res, 429, { error: `Bạn yêu cầu mã quá nhiều lần. Vui lòng thử lại sau ${ipLim.retryAfterSec} giây.` });
+            sendJson(req, res, 429, {
+                error: `Bạn yêu cầu mã quá nhiều lần. Vui lòng thử lại sau ${ipLim.retryAfterSec} giây.`,
+                retryAfterSec: ipLim.retryAfterSec
+            });
             return;
         }
         try {
             const body = await readJsonBody(req, 8 * 1024);
             const identifier = String(body.identifier || '').trim();
+            if (!identifier) {
+                sendJson(req, res, 400, { error: 'Vui lòng nhập email hoặc tên đăng nhập trước khi lấy mã.' });
+                return;
+            }
             const coolKey = `${clientIp}|${identifier.toLowerCase()}`;
-            const cool = sec.consumeRateLimit('guest-otp-cooldown', coolKey, 1, 45 * 1000);
-            if (!cool.allowed) {
-                sendJson(req, res, 429, { error: `Vui lòng đợi ${cool.retryAfterSec} giây trước khi yêu cầu gửi lại mã mới.` });
+            const coolPeek = sec.peekRateLimit('guest-otp-cooldown', coolKey, 1);
+            if (!coolPeek.allowed) {
+                sendJson(req, res, 429, {
+                    error: `Vui lòng đợi ${coolPeek.retryAfterSec} giây trước khi yêu cầu gửi lại mã mới.`,
+                    retryAfterSec: coolPeek.retryAfterSec
+                });
                 return;
             }
             const issued = db.requestGuestEmailOtp(identifier);
             const maskedEmail = mailer.maskEmail(issued.email);
+            const allowDemoOtp = process.env.ALLOW_DEMO_OTP !== '0';
+            if (!mailer.isMailerConfigured() && !allowDemoOtp) {
+                db.revokeGuestEmailOtp(issued.userId);
+                sendJson(req, res, 503, { error: 'Hệ thống gửi email xác thực chưa được cấu hình. Vui lòng liên hệ lễ tân hỗ trợ.' });
+                return;
+            }
             let mailResult;
             try {
                 mailResult = await mailer.sendPasswordResetOtpEmail({
@@ -587,6 +627,8 @@ const server = http.createServer(async (req, res) => {
                     ttlMinutes: 10
                 });
             } catch (mailErr) {
+                db.revokeGuestEmailOtp(issued.userId);
+                const safeReason = mailer.sanitizeMailError(mailErr);
                 db.recordSecurityEvent({
                     event: 'PASSWORD_RESET_MAIL_ERROR',
                     severity: 'medium',
@@ -595,11 +637,13 @@ const server = http.createServer(async (req, res) => {
                     userId: issued.userId,
                     path: pathname,
                     status: 502,
-                    detail: `Lỗi gửi email OTP tới ${maskedEmail}.`
+                    detail: `Lỗi gửi email OTP tới ${maskedEmail}: ${safeReason}`
                 });
-                sendJson(req, res, 502, { error: 'Không thể gửi email xác thực lúc này. Vui lòng kiểm tra cấu hình SMTP hoặc thử lại sau.' });
+                sendJson(req, res, 502, { error: 'Không thể gửi email xác thực lúc này. Vui lòng kiểm tra cấu hình máy chủ gửi thư hoặc thử lại sau ít phút.' });
                 return;
             }
+            // Chỉ kích hoạt bộ đếm chống spam 45 giây sau khi đã phát hành/gửi mã thành công
+            sec.consumeRateLimit('guest-otp-cooldown', coolKey, 1, 45 * 1000);
             // Không ghi mã OTP 6 số vào nhật ký an ninh
             db.recordSecurityEvent({
                 event: 'PASSWORD_RESET_OTP_SENT',
@@ -612,12 +656,15 @@ const server = http.createServer(async (req, res) => {
                 status: 200,
                 detail: `Cấp mã OTP 6 chữ số đặt lại mật khẩu tới ${maskedEmail} (${mailResult.mode}).`
             });
+            const ttlSeconds = Math.round(sec.EMAIL_OTP_TTL_MS / 1000);
             if (mailResult.sent) {
                 sendJson(req, res, 200, {
                     ok: true,
                     delivery: mailResult.mode,
                     maskedEmail,
                     expiresAt: issued.expiresAt,
+                    ttlSeconds,
+                    cooldownSeconds: 45,
                     message: `Đã gửi mã xác thực 6 chữ số về email ${maskedEmail} (hiệu lực 10 phút).`
                 });
             } else {
@@ -626,8 +673,10 @@ const server = http.createServer(async (req, res) => {
                     delivery: 'demo',
                     maskedEmail,
                     expiresAt: issued.expiresAt,
+                    ttlSeconds,
+                    cooldownSeconds: 45,
                     demoOtp: issued.otp,
-                    message: `Đã tạo mã xác thực 6 chữ số cho email ${maskedEmail} (hiệu lực 10 phút · chế độ demo chưa gắn SMTP).`
+                    message: `Đã tạo mã xác thực 6 chữ số cho email ${maskedEmail} (hiệu lực 10 phút · chế độ demo chưa gắn SMTP/API mail).`
                 });
             }
         } catch (err) {
@@ -648,7 +697,10 @@ const server = http.createServer(async (req, res) => {
                 status: 429,
                 detail: 'Vượt giới hạn thử mã OTP 6 số quên mật khẩu.'
             });
-            sendJson(req, res, 429, { error: `Thử sai quá nhiều lần. Vui lòng đợi ${lim.retryAfterSec} giây.` });
+            sendJson(req, res, 429, {
+                error: `Thử sai quá nhiều lần. Vui lòng đợi ${lim.retryAfterSec} giây.`,
+                retryAfterSec: lim.retryAfterSec
+            });
             return;
         }
         try {
@@ -667,6 +719,7 @@ const server = http.createServer(async (req, res) => {
             });
             sendJson(req, res, 200, {
                 ok: true,
+                username: updated.username || '',
                 message: 'Đặt lại mật khẩu thành công. Bạn có thể đăng nhập bằng mật khẩu mới ngay bây giờ.'
             });
         } catch (err) {
@@ -677,7 +730,7 @@ const server = http.createServer(async (req, res) => {
                 scope: 'guest',
                 path: pathname,
                 status: err.statusCode || 400,
-                detail: 'Mã OTP 6 số không khớp, hết hạn hoặc mật khẩu mới chưa đạt chuẩn.'
+                detail: safeErrorMessage(err, 'Mã OTP 6 số không khớp, hết hạn hoặc mật khẩu mới chưa đạt chuẩn.')
             });
             sendJson(req, res, err.statusCode || 400, { error: safeErrorMessage(err) });
         }

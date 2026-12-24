@@ -788,6 +788,7 @@ function moModal(id) {
     if (id === 'register-modal') document.getElementById('register-error')?.classList.add('hidden');
     if (id === 'forgot-password-modal') {
         document.getElementById('forgot-msg')?.classList.add('hidden');
+        document.getElementById('forgot-success-action')?.classList.add('hidden');
     }
 
     modal.classList.remove('hidden');
@@ -819,6 +820,16 @@ function moQuenMatKhauTuDangNhap() {
 function moDangNhapTuQuenMatKhau() {
     dongModal('forgot-password-modal');
     moModal('login-modal');
+    if (lastResetLoginUsername) {
+        const userInput = document.getElementById('login-username');
+        const passInput = document.getElementById('login-password');
+        if (userInput) userInput.value = lastResetLoginUsername;
+        if (passInput) {
+            passInput.value = '';
+            passInput.focus();
+        }
+        lastResetLoginUsername = '';
+    }
 }
 
 function checkLoginStatus() {
@@ -909,6 +920,11 @@ async function xuLyDangKy(e) {
     const submitBtn = e.submitter || e.target.querySelector('button[type=submit]');
 
     error?.classList.add('hidden');
+
+    if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email)) {
+        hienLoiDangKy('Địa chỉ email không hợp lệ. Vui lòng kiểm tra lại.');
+        return;
+    }
 
     if (!/^[a-zA-Z0-9_]{3,20}$/.test(username)) {
         hienLoiDangKy('Tên đăng nhập chỉ dùng chữ, số, dấu gạch dưới và dài 3–20 ký tự.');
@@ -1062,6 +1078,10 @@ async function xuLyDangXuatTatCaKhach() {
 }
 
 let forgotOtpTimer = null;
+let forgotOtpExpiryTimer = null;
+let forgotOtpIssuedIdentifier = '';
+let lastResetLoginUsername = '';
+
 function hienThongBaoQuenMatKhau(message, isError = false) {
     const el = document.getElementById('forgot-msg');
     if (!el) return;
@@ -1070,17 +1090,50 @@ function hienThongBaoQuenMatKhau(message, isError = false) {
     el.classList.add(isError ? 'text-red-600' : 'text-[#1d6342]');
 }
 
+function chuanHoaNhapMaOtp(input) {
+    if (!input) return;
+    const digits = String(input.value || '').replace(/\D/g, '').slice(0, 6);
+    if (input.value !== digits) input.value = digits;
+}
+
+function dungDemNguocHieuLucOtp() {
+    clearInterval(forgotOtpExpiryTimer);
+    forgotOtpExpiryTimer = null;
+}
+
+function dungBoDemOtpQuenMatKhau() {
+    clearInterval(forgotOtpTimer);
+    forgotOtpTimer = null;
+    dungDemNguocHieuLucOtp();
+    const btn = document.getElementById('btn-send-forgot-otp');
+    if (btn) {
+        btn.disabled = false;
+        btn.innerText = 'Lấy mã';
+    }
+}
+
+function xuLyDoiDinhDanhQuenMatKhau() {
+    const cur = (document.getElementById('forgot-identifier')?.value.trim() || '').toLowerCase();
+    if (forgotOtpIssuedIdentifier && cur !== forgotOtpIssuedIdentifier) {
+        document.getElementById('forgot-otp-notice')?.classList.add('hidden');
+        dungDemNguocHieuLucOtp();
+        forgotOtpIssuedIdentifier = '';
+    }
+    document.getElementById('forgot-success-action')?.classList.add('hidden');
+}
+
 function batDemNguocLayMaOtp(seconds = 45) {
     const btn = document.getElementById('btn-send-forgot-otp');
     if (!btn) return;
     clearInterval(forgotOtpTimer);
-    let left = seconds;
+    let left = Math.max(1, Math.ceil(Number(seconds) || 45));
     btn.disabled = true;
     btn.innerText = `Gửi lại (${left}s)`;
     forgotOtpTimer = setInterval(() => {
         left -= 1;
         if (left <= 0) {
             clearInterval(forgotOtpTimer);
+            forgotOtpTimer = null;
             btn.disabled = false;
             btn.innerText = 'Lấy mã';
         } else {
@@ -1089,11 +1142,38 @@ function batDemNguocLayMaOtp(seconds = 45) {
     }, 1000);
 }
 
+function batDemNguocHieuLucOtp(expiresAtMs) {
+    dungDemNguocHieuLucOtp();
+    const targetMs = Number(expiresAtMs || 0);
+    if (!targetMs) return;
+    const renderTick = () => {
+        const el = document.getElementById('forgot-otp-expiry');
+        if (!el) {
+            dungDemNguocHieuLucOtp();
+            return;
+        }
+        const remainSec = Math.max(0, Math.ceil((targetMs - Date.now()) / 1000));
+        if (remainSec <= 0) {
+            dungDemNguocHieuLucOtp();
+            el.className = 'text-red-600 font-medium';
+            el.innerText = 'Mã OTP đã hết hiệu lực. Vui lòng bấm "Lấy mã" để nhận mã mới.';
+            return;
+        }
+        const mm = String(Math.floor(remainSec / 60)).padStart(2, '0');
+        const ss = String(remainSec % 60).padStart(2, '0');
+        el.className = 'text-gray-600';
+        el.innerText = `Thời gian hiệu lực còn lại: ${mm}:${ss}`;
+    };
+    renderTick();
+    forgotOtpExpiryTimer = setInterval(renderTick, 1000);
+}
+
 async function guiMaOtpQuenMatKhau() {
     const identifier = document.getElementById('forgot-identifier')?.value.trim() || '';
     const notice = document.getElementById('forgot-otp-notice');
     const btn = document.getElementById('btn-send-forgot-otp');
     document.getElementById('forgot-msg')?.classList.add('hidden');
+    document.getElementById('forgot-success-action')?.classList.add('hidden');
 
     if (!identifier) {
         hienThongBaoQuenMatKhau('Vui lòng nhập email hoặc tên đăng nhập trước khi lấy mã.', true);
@@ -1118,21 +1198,28 @@ async function guiMaOtpQuenMatKhau() {
         const data = await res.json().catch(() => ({}));
         if (!res.ok) {
             if (notice) notice.classList.add('hidden');
+            dungDemNguocHieuLucOtp();
             hienThongBaoQuenMatKhau(data.error || 'Không thể gửi mã xác thực.', true);
-            if (btn) {
+            if (res.status === 429 && Number(data.retryAfterSec) > 0) {
+                batDemNguocLayMaOtp(Number(data.retryAfterSec));
+            } else if (btn) {
                 btn.disabled = false;
                 btn.innerText = 'Lấy mã';
             }
             return;
         }
+        forgotOtpIssuedIdentifier = identifier.toLowerCase();
         if (notice) {
+            const expiryHtml = '<p id="forgot-otp-expiry" class="text-gray-600"></p>';
             notice.innerHTML = data.demoOtp
-                ? `<p class="font-semibold text-[#1d6342]">${escapeHTML(data.message)}</p><p>Mã xác thực 6 số: <strong class="font-mono text-base tracking-[0.2em] text-[#1f332b] select-all">${escapeHTML(data.demoOtp)}</strong></p>`
-                : `<p class="font-semibold text-[#1d6342]">${escapeHTML(data.message)}</p><p class="text-gray-500">Vui lòng kiểm tra hộp thư đến (hoặc mục Thư rác / Spam) để lấy mã 6 chữ số.</p>`;
+                ? `<p class="font-semibold text-[#1d6342]">${escapeHTML(data.message)}</p><p>Mã xác thực 6 số: <strong class="font-mono text-base tracking-[0.2em] text-[#1f332b] select-all">${escapeHTML(data.demoOtp)}</strong></p>${expiryHtml}`
+                : `<p class="font-semibold text-[#1d6342]">${escapeHTML(data.message)}</p><p class="text-gray-500">Vui lòng kiểm tra hộp thư đến (hoặc mục Thư rác / Spam) để lấy mã 6 chữ số.</p>${expiryHtml}`;
             notice.classList.remove('hidden');
         }
+        const expiresAt = Number(data.expiresAt) || (Date.now() + Number(data.ttlSeconds || 600) * 1000);
+        batDemNguocHieuLucOtp(expiresAt);
         document.getElementById('forgot-otp')?.focus();
-        batDemNguocLayMaOtp(45);
+        batDemNguocLayMaOtp(Number(data.cooldownSeconds || 45));
     } catch {
         hienThongBaoQuenMatKhau('Không thể kết nối máy chủ để gửi mã xác thực.', true);
         if (btn) {
@@ -1145,12 +1232,19 @@ async function guiMaOtpQuenMatKhau() {
 async function xuLyDatLaiMatKhauBangEmailOtp(e) {
     e.preventDefault();
     const identifier = document.getElementById('forgot-identifier')?.value.trim() || '';
-    const otp = document.getElementById('forgot-otp')?.value.trim() || '';
+    const otpInput = document.getElementById('forgot-otp');
+    const otp = String(otpInput?.value || '').replace(/\D/g, '');
+    if (otpInput && otpInput.value !== otp) otpInput.value = otp;
     const newPassword = document.getElementById('forgot-new-pass')?.value || '';
     const confirmPassword = document.getElementById('forgot-confirm-pass')?.value || '';
 
+    if (!identifier) {
+        hienThongBaoQuenMatKhau('Vui lòng nhập email hoặc tên đăng nhập.', true);
+        return;
+    }
     if (!/^\d{6}$/.test(otp)) {
         hienThongBaoQuenMatKhau('Vui lòng nhập đúng mã xác thực gồm 6 chữ số.', true);
+        otpInput?.focus();
         return;
     }
     if (newPassword.length < 6 || !/[A-Za-z]/.test(newPassword) || !/\d/.test(newPassword)) {
@@ -1175,9 +1269,13 @@ async function xuLyDatLaiMatKhauBangEmailOtp(e) {
             hienThongBaoQuenMatKhau(data.error || 'Không thể đặt lại mật khẩu.', true);
             return;
         }
+        lastResetLoginUsername = String(data.username || identifier).trim();
+        forgotOtpIssuedIdentifier = '';
         e.target.reset();
+        dungBoDemOtpQuenMatKhau();
         document.getElementById('forgot-otp-notice')?.classList.add('hidden');
-        hienThongBaoQuenMatKhau(data.message || 'Đặt lại mật khẩu thành công. Bạn có thể đăng nhập ngay bây giờ.', false);
+        document.getElementById('forgot-success-action')?.classList.remove('hidden');
+        hienThongBaoQuenMatKhau(data.message || 'Đặt lại mật khẩu thành công. Bạn có thể đăng nhập bằng mật khẩu mới ngay bây giờ.', false);
         hienThongBao('Đặt lại mật khẩu thành công.');
     } catch {
         hienThongBaoQuenMatKhau('Không thể kết nối máy chủ.', true);

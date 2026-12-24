@@ -375,9 +375,10 @@ function openDB() {
     db = new DatabaseSync(DB_FILE);
     db.exec('PRAGMA journal_mode = WAL; PRAGMA foreign_keys = OFF;');
     db.exec(fs.readFileSync(SCHEMA_FILE, 'utf8'));
-    // Nâng cấp tương thích cột mới cho bảng PhienDangNhap trên file SQLite cũ
+    // Nâng cấp tương thích cột mới cho bảng PhienDangNhap và MaDatLaiMatKhau trên file SQLite cũ
     try { db.exec('ALTER TABLE PhienDangNhap ADD COLUMN LastActiveAt INTEGER NOT NULL DEFAULT 0;'); } catch {}
     try { db.exec("ALTER TABLE PhienDangNhap ADD COLUMN Ip TEXT NOT NULL DEFAULT '';"); } catch {}
+    try { db.exec('ALTER TABLE MaDatLaiMatKhau ADD COLUMN FailedAttempts INTEGER NOT NULL DEFAULT 0;'); } catch {}
     const count = db.prepare('SELECT COUNT(*) AS c FROM HeThongLuuTru').get().c;
     if (!count) {
         resetToSeed();
@@ -567,6 +568,9 @@ function registerCustomer(payload) {
     const password = String(payload?.password || '');
 
     if (!HoTen || !SDT) throw badRequestError('Vui lòng nhập đầy đủ họ tên và số điện thoại.');
+    if (Email && !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(Email)) {
+        throw badRequestError('Địa chỉ email không hợp lệ. Vui lòng kiểm tra lại.');
+    }
     if (!/^[a-zA-Z0-9_]{3,20}$/.test(username)) {
         throw badRequestError('Tên đăng nhập chỉ dùng chữ, số, dấu gạch dưới và dài 3–20 ký tự.');
     }
@@ -577,6 +581,9 @@ function registerCustomer(payload) {
     const customers = parseKey('KhachHang', []);
     if (customers.some(c => String(c.username || '').toLowerCase() === username)) {
         throw badRequestError('Tên đăng nhập này đã tồn tại. Vui lòng chọn tên khác.');
+    }
+    if (Email && customers.some(c => String(c.Email || '').trim().toLowerCase() === Email.toLowerCase())) {
+        throw badRequestError('Địa chỉ email này đã được đăng ký cho tài khoản khác.');
     }
     const maxNum = customers.reduce((m, c) => {
         const hit = String(c.MaKH || '').match(/^KH(\d+)$/);
@@ -868,7 +875,7 @@ function requestGuestEmailOtp(identifier) {
     const otp = sec.generateEmailOtp6();
     const tokenHash = sec.hashSessionToken(`guest_otp:${found.MaKH}:${otp}`);
     const expiresAt = nowMs + sec.EMAIL_OTP_TTL_MS;
-    db.prepare('INSERT INTO MaDatLaiMatKhau (TokenHash, Scope, UserId, IssuedBy, ExpiresAt, UsedAt, CreatedAt) VALUES (?, ?, ?, ?, ?, 0, ?)')
+    db.prepare('INSERT INTO MaDatLaiMatKhau (TokenHash, Scope, UserId, IssuedBy, ExpiresAt, UsedAt, FailedAttempts, CreatedAt) VALUES (?, ?, ?, ?, ?, 0, 0, ?)')
         .run(tokenHash, 'guest_otp', found.MaKH, 'email_otp', expiresAt, new Date(nowMs).toISOString());
 
     return {
@@ -880,6 +887,16 @@ function requestGuestEmailOtp(identifier) {
         expiresAt
     };
 }
+
+function revokeGuestEmailOtp(userId) {
+    if (!userId) return 0;
+    openDB();
+    const info = db.prepare('DELETE FROM MaDatLaiMatKhau WHERE Scope = ? AND UserId = ? AND UsedAt = 0')
+        .run('guest_otp', String(userId));
+    return Number(info?.changes || 0);
+}
+
+const MAX_EMAIL_OTP_ATTEMPTS = 5;
 
 function resetGuestPasswordWithEmailOtp(identifier, rawOtp, newPassword) {
     openDB();
@@ -894,14 +911,30 @@ function resetGuestPasswordWithEmailOtp(identifier, rawOtp, newPassword) {
     if (!found) {
         throw badRequestError('Mã xác thực không hợp lệ hoặc đã hết hạn.');
     }
-    const tokenHash = sec.hashSessionToken(`guest_otp:${found.MaKH}:${cleanOtp}`);
-    const row = db.prepare('SELECT TokenHash, Scope, UserId, ExpiresAt, UsedAt FROM MaDatLaiMatKhau WHERE TokenHash = ?').get(tokenHash);
     const nowMs = Date.now();
-    if (!row || row.Scope !== 'guest_otp' || row.UserId !== found.MaKH || Number(row.UsedAt || 0) !== 0 || Number(row.ExpiresAt || 0) <= nowMs) {
-        throw badRequestError('Mã xác thực 6 chữ số không đúng, đã hết hạn hoặc đã được sử dụng.');
+    const activeRow = db.prepare(
+        'SELECT TokenHash, Scope, UserId, ExpiresAt, UsedAt, FailedAttempts FROM MaDatLaiMatKhau WHERE Scope = ? AND UserId = ? AND UsedAt = 0 ORDER BY ExpiresAt DESC LIMIT 1'
+    ).get('guest_otp', found.MaKH);
+
+    if (!activeRow || Number(activeRow.ExpiresAt || 0) <= nowMs) {
+        if (activeRow) {
+            db.prepare('DELETE FROM MaDatLaiMatKhau WHERE TokenHash = ?').run(activeRow.TokenHash);
+        }
+        throw badRequestError('Mã xác thực đã hết hạn hoặc chưa được yêu cầu. Vui lòng bấm Lấy mã để nhận mã mới.');
     }
 
-    const mark = db.prepare('UPDATE MaDatLaiMatKhau SET UsedAt = ? WHERE TokenHash = ? AND UsedAt = 0').run(nowMs, tokenHash);
+    const expectedHash = sec.hashSessionToken(`guest_otp:${found.MaKH}:${cleanOtp}`);
+    if (!sec.safeTimingEqualStr(activeRow.TokenHash, expectedHash)) {
+        const nextFailed = Number(activeRow.FailedAttempts || 0) + 1;
+        if (nextFailed >= MAX_EMAIL_OTP_ATTEMPTS) {
+            db.prepare('DELETE FROM MaDatLaiMatKhau WHERE TokenHash = ?').run(activeRow.TokenHash);
+            throw badRequestError(`Bạn đã nhập sai mã xác thực ${MAX_EMAIL_OTP_ATTEMPTS} lần. Mã OTP cũ đã bị hủy, vui lòng bấm Lấy mã để nhận mã mới.`);
+        }
+        db.prepare('UPDATE MaDatLaiMatKhau SET FailedAttempts = ? WHERE TokenHash = ?').run(nextFailed, activeRow.TokenHash);
+        throw badRequestError(`Mã xác thực 6 chữ số không chính xác (còn ${MAX_EMAIL_OTP_ATTEMPTS - nextFailed} lần thử).`);
+    }
+
+    const mark = db.prepare('UPDATE MaDatLaiMatKhau SET UsedAt = ? WHERE TokenHash = ? AND UsedAt = 0').run(nowMs, activeRow.TokenHash);
     if (Number(mark?.changes || 0) !== 1) {
         throw badRequestError('Mã xác thực đã được sử dụng.');
     }
@@ -1920,6 +1953,7 @@ module.exports = {
     createPasswordResetToken,
     consumePasswordResetToken,
     requestGuestEmailOtp,
+    revokeGuestEmailOtp,
     resetGuestPasswordWithEmailOtp,
     getVersion: () => stateVersion
 };

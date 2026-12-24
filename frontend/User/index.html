@@ -377,7 +377,7 @@
                 <div>
                     <label for="forgot-identifier" class="field-label">Email hoặc tên đăng nhập *</label>
                     <div class="flex gap-2">
-                        <input type="text" id="forgot-identifier" required class="flat-input flex-1" placeholder="email@example.com hoặc username">
+                        <input type="text" id="forgot-identifier" required oninput="xuLyDoiDinhDanhQuenMatKhau()" class="flat-input flex-1" placeholder="email@example.com hoặc username">
                         <button type="button" id="btn-send-forgot-otp" onclick="guiMaOtpQuenMatKhau()" class="shrink-0 px-4 py-2.5 bg-[#8b6d43] text-white text-xs font-semibold uppercase tracking-wider hover:bg-[#1f332b] transition-colors">
                             Lấy mã
                         </button>
@@ -386,7 +386,7 @@
                 <div id="forgot-otp-notice" class="hidden border border-[#d6cfb8] bg-[#fbfaf6] p-3 text-xs text-[#1f332b] space-y-1"></div>
                 <div>
                     <label for="forgot-otp" class="field-label">Mã xác thực 6 chữ số *</label>
-                    <input type="text" id="forgot-otp" required inputmode="numeric" maxlength="6" autocomplete="one-time-code" class="flat-input font-mono tracking-[0.25em] text-center" placeholder="Nhập 6 số từ email">
+                    <input type="text" id="forgot-otp" required inputmode="numeric" maxlength="12" autocomplete="one-time-code" oninput="chuanHoaNhapMaOtp(this)" class="flat-input font-mono tracking-[0.25em] text-center" placeholder="Nhập 6 số từ email">
                 </div>
                 <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
                     <div>
@@ -399,6 +399,11 @@
                     </div>
                 </div>
                 <p id="forgot-msg" class="text-xs font-medium hidden"></p>
+                <div id="forgot-success-action" class="hidden">
+                    <button type="button" onclick="moDangNhapTuQuenMatKhau()" class="w-full py-2.5 px-4 border border-[#1f332b] text-[#1f332b] text-xs font-semibold uppercase tracking-wider hover:bg-[#1f332b] hover:text-white transition-colors">
+                        Đăng nhập bằng mật khẩu mới ngay
+                    </button>
+                </div>
                 <button type="submit" class="btn-solid-full mt-2">Đặt lại mật khẩu</button>
             </form>
             <div class="mt-5 pt-4 border-t border-[#e5e2d9] text-center">
@@ -428,7 +433,7 @@
                         <input type="tel" id="reg-phone" required class="flat-input" placeholder="0901234567">
                     </div>
                     <div>
-                        <label for="reg-email" class="field-label">Email</label>
+                        <label for="reg-email" class="field-label">Email (nhận mã OTP khôi phục)</label>
                         <input type="email" id="reg-email" class="flat-input" placeholder="email@example.com">
                     </div>
                 </div>
